@@ -99,6 +99,32 @@ type GuestConfig struct {
 	NetworkDevices []NetDevice  `json:"networkDevices"`
 }
 
+// configInt reads an integer guest-config value. PVE sends these as JSON
+// numbers on older releases and as strings on newer ones: since PVE 8.1
+// "memory" is a property string, "2048" or "current=2048". Reading only
+// float64 left memory at 0, which showed up in the UI, drift detection and
+// the Terraform export.
+func configInt(v any) (int, bool) {
+	switch t := v.(type) {
+	case float64:
+		return int(t), true
+	case string:
+		s := strings.TrimSpace(t)
+		for _, part := range strings.Split(s, ",") {
+			key, val, found := strings.Cut(part, "=")
+			if !found {
+				val = key
+			} else if strings.TrimSpace(key) != "current" {
+				continue
+			}
+			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // DiskDevice is one storage attachment parsed from a guest's raw config —
 // covers QEMU disk buses (scsi/virtio/ide/sata) and LXC's rootfs/mountpoints.
 type DiskDevice struct {
@@ -178,18 +204,10 @@ func (c *Client) GuestConfig(ctx context.Context, guestType, node string, vmid i
 	if v, ok := out.Data["description"].(string); ok {
 		cfg.Notes = v
 	}
-	if v, ok := out.Data["cores"].(float64); ok {
-		cfg.Cores = int(v)
-	}
-	if v, ok := out.Data["sockets"].(float64); ok {
-		cfg.Sockets = int(v)
-	}
-	if v, ok := out.Data["memory"].(float64); ok {
-		cfg.Memory = int(v)
-	}
-	if v, ok := out.Data["onboot"].(float64); ok {
-		cfg.Onboot = int(v)
-	}
+	cfg.Cores, _ = configInt(out.Data["cores"])
+	cfg.Sockets, _ = configInt(out.Data["sockets"])
+	cfg.Memory, _ = configInt(out.Data["memory"])
+	cfg.Onboot, _ = configInt(out.Data["onboot"])
 	cfg.Disks, cfg.NetworkDevices = parseHardware(cfg.Raw)
 	return cfg, nil
 }
