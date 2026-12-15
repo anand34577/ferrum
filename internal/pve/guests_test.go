@@ -111,3 +111,26 @@ func TestCreateVMCloudInitRequiresStorage(t *testing.T) {
 		t.Error("request reached the server despite the up-front rejection")
 	}
 }
+
+func TestConfigInt(t *testing.T) {
+	cases := []struct {
+		name string
+		in   any
+		want int
+		ok   bool
+	}{
+		{"json number", float64(4), 4, true},
+		{"plain string (PVE 8.1+ memory)", "2048", 2048, true},
+		{"property string", "current=4096", 4096, true},
+		{"property string with spaces", " current = 8192 ", 8192, true},
+		{"missing", nil, 0, false},
+		{"not a number", "lots", 0, false},
+		{"other key only", "balloon=1024", 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := configInt(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("%s: configInt(%#v) = %d, %v; want %d, %v", tc.name, tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
