@@ -40,23 +40,52 @@ func (c *Client) NodeStorage(ctx context.Context, node string) ([]Storage, error
 
 // StorageContentItem is one volume/ISO/template/backup file on a storage.
 type StorageContentItem struct {
-	VolID     string   `json:"volid"`
-	Content   string   `json:"content"` // "images" | "iso" | "vztmpl" | "backup" | ...
-	Format    string   `json:"format,omitempty"`
-	Size      int64    `json:"size,omitempty"`
-	VMID      int      `json:"vmid,omitempty"`
-	CTime     unixTime `json:"ctime,omitempty"`
-	Protected int      `json:"protected,omitempty"` // 1 = exempt from prune-backups deletion
+	VolID     string `json:"volid"`
+	Content   string `json:"content"` // "images" | "iso" | "vztmpl" | "backup" | ...
+	Format    string `json:"format,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	VMID      int    `json:"vmid,omitempty"`
+	CTime     int64  `json:"ctime,omitempty"`     // unix seconds
+	Protected int    `json:"protected,omitempty"` // 1 = exempt from prune-backups deletion
 }
 
-// unixTime is a unix-seconds timestamp. Directory storage returns ctime as a
-// JSON number. LVM returns the same timestamp as a decimal string. Both are
-// one clock value.
-type unixTime int64
+// UnmarshalJSON decodes the numeric fields whether PVE sends them as JSON
+// numbers or as decimal strings. Directory storage sends numbers; the LVM
+// plugin passes lvs output through as strings (ctime confirmed, size and
+// vmid come from the same source). One string field would otherwise fail
+// the whole listing, and the orphan-disk check and backup lists with it.
+func (i *StorageContentItem) UnmarshalJSON(b []byte) error {
+	type plain StorageContentItem
+	aux := struct {
+		*plain
+		Size      flexInt `json:"size"`
+		VMID      flexInt `json:"vmid"`
+		CTime     flexInt `json:"ctime"`
+		Protected flexInt `json:"protected"`
+	}{plain: (*plain)(i)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	i.Size = int64(aux.Size)
+	i.VMID = int(aux.VMID)
+	i.CTime = int64(aux.CTime)
+	i.Protected = int(aux.Protected)
+	return nil
+}
 
-func (t *unixTime) UnmarshalJSON(b []byte) error {
+// flexInt is an integer that PVE may send as a JSON number, a decimal
+// string or a boolean. null and "" decode to 0; any other string is an
+// error, so bad data is reported rather than silently zeroed.
+type flexInt int64
+
+func (n *flexInt) UnmarshalJSON(b []byte) error {
 	b = bytes.TrimSpace(b)
-	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+	switch string(b) {
+	case "", "null", `""`, "false":
+		*n = 0
+		return nil
+	case "true":
+		*n = 1
 		return nil
 	}
 	if b[0] == '"' {
@@ -64,22 +93,13 @@ func (t *unixTime) UnmarshalJSON(b []byte) error {
 		if err := json.Unmarshal(b, &s); err != nil {
 			return err
 		}
-		if s == "" {
-			*t = 0
-			return nil
-		}
-		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			return fmt.Errorf("parse unix time %q: %w", s, err)
-		}
-		*t = unixTime(v)
-		return nil
+		b = []byte(strings.TrimSpace(s))
 	}
-	var v int64
-	if err := json.Unmarshal(b, &v); err != nil {
-		return err
+	v, err := strconv.ParseInt(string(b), 10, 64)
+	if err != nil {
+		return fmt.Errorf("parse integer %s: %w", b, err)
 	}
-	*t = unixTime(v)
+	*n = flexInt(v)
 	return nil
 }
 
