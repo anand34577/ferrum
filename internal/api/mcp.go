@@ -41,6 +41,11 @@ func (s *Server) mcpAuth(next func(w http.ResponseWriter, r *http.Request)) http
 			return
 		}
 
+		if s.blockedByTOTPPolicy(user) {
+			writeErrorCode(w, http.StatusForbidden, "totp_required", "this Ferrum instance requires administrators to use two-factor authentication — enable it on your profile, then use this key again")
+			return
+		}
+
 		// A slow upstream Proxmox host (or a chain of tool calls a client
 		// makes in sequence) can exceed the 30s global request timeout
 		// applied in Router(); detach from that inherited deadline the same

@@ -2,23 +2,17 @@ package poller
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
-	"ferrum/internal/config"
 	"ferrum/internal/connections"
 	"ferrum/internal/pve"
 	"ferrum/internal/store"
+	"ferrum/internal/store/storetest"
 )
 
 func newTestEvaluator(t *testing.T) (*AlertEvaluator, *store.DB) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
-	db, err := store.Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	return NewAlertEvaluator(db, connections.New(db, nil)), db
 }
 

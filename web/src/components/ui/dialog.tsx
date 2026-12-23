@@ -1,12 +1,16 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
-import type { ComponentProps } from "react"
+import { type ComponentProps, useRef } from "react"
 import { cn } from "@/lib/utils"
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
 
-export function DialogContent({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+export function DialogContent({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+  // Radix gives focus back to a DialogTrigger. Most dialogs here are opened
+  // from state instead (a table row, a menu item), and closing one dropped
+  // keyboard users at the top of the page.
+  const opener = useRef<Element | null>(null)
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in data-[state=closed]:animate-out data-[state=closed]:fade-out" />
@@ -17,6 +21,17 @@ export function DialogContent({ className, children, ...props }: ComponentProps<
           "data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=closed]:zoom-out-95",
           className,
         )}
+        onOpenAutoFocus={(e) => {
+          opener.current = document.activeElement
+          onOpenAutoFocus?.(e)
+        }}
+        onCloseAutoFocus={(e) => {
+          onCloseAutoFocus?.(e)
+          const el = opener.current
+          if (e.defaultPrevented || !(el instanceof HTMLElement) || !el.isConnected || el === document.body) return
+          e.preventDefault()
+          el.focus()
+        }}
         {...props}
       >
         {children}

@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -41,8 +43,9 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "expected a JSON object")
 		return
 	}
-	if req.Name == "" {
-		writeErrorMsg(w, http.StatusBadRequest, "name is required")
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || len([]rune(req.Name)) > maxNameLen {
+		writeErrorMsg(w, http.StatusBadRequest, "name is required and must be at most 100 characters")
 		return
 	}
 	if req.ExpiresInDays < 0 {
@@ -96,4 +99,28 @@ func (s *Server) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "apikey.revoke", "security", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"revoked": true})
+}
+
+// adminListAPIKeys shows every active key on the instance and whose it is.
+func (s *Server) adminListAPIKeys(w http.ResponseWriter, r *http.Request) {
+	keys, err := s.auth.ListAllAPIKeys(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, keys)
+}
+
+func (s *Server) adminRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := s.auth.RevokeAnyAPIKey(r.Context(), id); err != nil {
+		if errors.Is(err, auth.ErrAPIKeyNotFound) {
+			writeErrorMsg(w, http.StatusNotFound, "api key not found")
+			return
+		}
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.audit(r, "apikey.revoke", "security", id)
+	w.WriteHeader(http.StatusNoContent)
 }

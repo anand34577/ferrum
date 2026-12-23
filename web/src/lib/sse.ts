@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react"
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { useEventStream, type FerrumEvent, type EventStreamStatus } from "@/lib/useEventStream"
 
 /**
@@ -38,9 +38,11 @@ export function useSseStatus(): EventStreamStatus {
  * ref so subscribing never reconnects anything. */
 export function useSseEvents(types: string[] | undefined, onEvent: (evt: FerrumEvent) => void) {
   const onEventRef = useRef(onEvent)
-  onEventRef.current = onEvent
   const typesRef = useRef(types)
-  typesRef.current = types
+  useLayoutEffect(() => {
+    onEventRef.current = onEvent
+    typesRef.current = types
+  })
 
   useEffect(() => {
     const listener = (evt: FerrumEvent) => {

@@ -163,7 +163,7 @@ func computeHealthScore(in healthScoreInputs) (int, []healthComponent) {
 // backup failure rate. A connection that can't currently be reached still
 // gets scored — reachability just lands at 0 — rather than the whole
 // request failing.
-func (s *Server) gatherHealthScoreInputs(ctx context.Context, connID string) healthScoreInputs {
+func (s *Server) gatherHealthScoreInputs(ctx context.Context, connID, connType string) healthScoreInputs {
 	var in healthScoreInputs
 
 	var status string
@@ -199,16 +199,15 @@ func (s *Server) gatherHealthScoreInputs(ctx context.Context, connID string) hea
 		slog.Warn("health score: alert query failed", "connectionId", connID, "error", err)
 	}
 
-	client, err := s.clientFor(ctx, connID)
-	if err != nil {
-		// Unreachable right now: resource/backup signals stay at zero
-		// totals (scored as full marks — "no data" isn't "everything
-		// failed"), while reachability above already reflects the outage.
-		return in
+	if connType != "pve" {
+		return in // a Backup Server has no nodes, guests or vzdump tasks
 	}
 
-	if resources, err := client.ClusterResources(ctx); err == nil {
-		for _, res := range resources {
+	// Unreachable right now: resource/backup signals stay at zero totals
+	// (scored as full marks — "no data" isn't "everything failed"), while
+	// reachability above already reflects the outage.
+	if live, err := s.fleetResources(ctx, connID, fleetWait); err == nil {
+		for _, res := range live.value {
 			switch res.Type {
 			case "node":
 				in.TotalResources++
@@ -229,8 +228,8 @@ func (s *Server) gatherHealthScoreInputs(ctx context.Context, connID string) hea
 		slog.Warn("health score: cluster/resources failed", "connectionId", connID, "error", err)
 	}
 
-	if tasks, err := client.ClusterTasks(ctx, 200); err == nil {
-		for _, t := range tasks {
+	if live, err := s.fleetTasks(ctx, connID, fleetWait); err == nil {
+		for _, t := range live.value {
 			if t.Type != "vzdump" {
 				continue
 			}
@@ -255,13 +254,13 @@ func (s *Server) gatherHealthScoreInputs(ctx context.Context, connID string) hea
 func (s *Server) connectionHealthScore(w http.ResponseWriter, r *http.Request) {
 	connID := chi.URLParam(r, "id")
 
-	var name string
-	if err := s.db.QueryRowContext(r.Context(), `SELECT name FROM connections WHERE id = ?`, connID).Scan(&name); err != nil {
+	var name, connType string
+	if err := s.db.QueryRowContext(r.Context(), `SELECT name, type FROM connections WHERE id = ?`, connID).Scan(&name, &connType); err != nil {
 		writeErrorMsg(w, http.StatusNotFound, "connection not found")
 		return
 	}
 
-	in := s.gatherHealthScoreInputs(r.Context(), connID)
+	in := s.gatherHealthScoreInputs(r.Context(), connID, connType)
 	score, components := computeHealthScore(in)
 	writeJSON(w, http.StatusOK, healthScoreResult{
 		ConnectionID:   connID,
@@ -275,16 +274,16 @@ func (s *Server) connectionHealthScore(w http.ResponseWriter, r *http.Request) {
 // average and the single worst-scoring connection, alongside every
 // connection's own score for a dashboard widget to render directly.
 func (s *Server) fleetHealthScore(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name, type FROM connections ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	type conn struct{ ID, Name string }
+	type conn struct{ ID, Name, Type string }
 	var conns []conn
 	for rows.Next() {
 		var c conn
-		if err := rows.Scan(&c.ID, &c.Name); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type); err != nil {
 			rows.Close()
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
@@ -307,7 +306,7 @@ func (s *Server) fleetHealthScore(w http.ResponseWriter, r *http.Request) {
 		go func(i int, c conn) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			in := s.gatherHealthScoreInputs(r.Context(), c.ID)
+			in := s.gatherHealthScoreInputs(r.Context(), c.ID, c.Type)
 			score, components := computeHealthScore(in)
 			out[i] = healthScoreResult{ConnectionID: c.ID, ConnectionName: c.Name, Score: score, Components: components}
 		}(i, c)

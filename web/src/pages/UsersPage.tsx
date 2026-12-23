@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Pencil, Plus, Trash2, Users } from "lucide-react"
+import { Pencil, Plus, ShieldOff, Trash2, Users } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { useFormDirty } from "@/components/settings/use-form-dirty"
@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Hint } from "@/components/ui/tooltip"
+import { AllApiKeysCard } from "@/components/users/AllApiKeysCard"
 import { api, ApiError } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 
@@ -25,6 +26,7 @@ interface FerrumUser {
   username: string
   email: string
   isAdmin: boolean
+  totpEnabled: boolean
   createdAt: string
   roles: string[] | null
 }
@@ -83,6 +85,24 @@ export function UsersPage() {
       confirmLabel: "Remove",
     })
     if (ok) deleteMutation.mutate(u.id)
+  }
+
+  const resetTotpMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/users/${id}/2fa`),
+    onSuccess: () => {
+      toast.success("Two-factor authentication turned off")
+      queryClient.invalidateQueries({ queryKey: ["users"] })
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Failed to reset two-factor authentication"),
+  })
+
+  async function resetTotp(u: FerrumUser) {
+    const ok = await confirm({
+      title: `Turn off two-factor authentication for ${u.username}?`,
+      description: "For someone who lost their phone and recovery codes. They are signed out and can sign in with just their password until they set it up again. Make sure the request really comes from them.",
+      confirmLabel: "Turn off 2FA",
+    })
+    if (ok) resetTotpMutation.mutate(u.id)
   }
 
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -166,6 +186,7 @@ export function UsersPage() {
         cell: (c) => (
           <div className="flex flex-wrap gap-1">
             {c.row.original.isAdmin && <Badge variant="brand">Admin</Badge>}
+            {c.row.original.totpEnabled && <Badge variant="ok">2FA</Badge>}
             {c.row.original.roles?.map((r) => <Badge key={r}>{r}</Badge>)}
           </div>
         ),
@@ -191,6 +212,13 @@ export function UsersPage() {
               <Pencil className="h-4 w-4" />
             </Button>
           </Hint>
+          {c.row.original.totpEnabled && c.row.original.id !== me?.id && (
+            <Hint label="Reset two-factor authentication">
+              <Button size="icon" variant="ghost" aria-label={`Reset two-factor authentication for ${c.row.original.username}`} onClick={() => void resetTotp(c.row.original)}>
+                <ShieldOff className="h-4 w-4" />
+              </Button>
+            </Hint>
+          )}
           <Hint label="Remove user">
             <Button
               size="icon"
@@ -337,7 +365,7 @@ export function UsersPage() {
                   aria-describedby="edit-password-hint"
                 />
                 <p id="edit-password-hint" className="text-xs text-[var(--text-faint)]">
-                  Resetting the password signs this user out everywhere.
+                  Resetting the password signs this user out everywhere and revokes their API keys.
                 </p>
               </div>
             </div>
@@ -402,6 +430,8 @@ export function UsersPage() {
           </CardContent>
         </Card>
       )}
+
+      <AllApiKeysCard />
     </div>
   )
 }

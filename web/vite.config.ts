@@ -6,7 +6,9 @@ import { defineConfig } from 'vite'
 // FERRUM_API overrides the dev proxy target (e.g. when 8080 is reserved on Windows).
 const apiTarget = process.env.FERRUM_API ?? 'http://localhost:8080'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // The demo (see src/main.tsx) is served from a subpath on GitHub Pages.
+  base: mode === 'demo' ? './' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -26,6 +28,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'dist',
+    outDir: mode === 'demo' ? '../docs/demo' : 'dist',
+    emptyOutDir: true,
   },
-})
+}))

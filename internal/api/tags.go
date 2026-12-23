@@ -48,7 +48,7 @@ func splitTags(raw string) []string {
 // than a per-guest config fetch, so this stays a fan-out of N connections,
 // not N guests.
 func (s *Server) listTags(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections WHERE type = 'pve' ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
@@ -75,14 +75,13 @@ func (s *Server) listTags(w http.ResponseWriter, r *http.Request) {
 		go func(i int, c conn) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			client, err := s.clientFor(r.Context(), c.ID)
-			if err != nil {
-				return // unreachable connection: contributes no tags, doesn't fail the request
-			}
-			resources, err := client.ClusterResources(r.Context())
+			// A connection that can't answer contributes nothing; it must
+			// not fail, or hold up, the others.
+			live, err := s.fleetResources(r.Context(), c.ID, fleetWait)
 			if err != nil {
 				return
 			}
+			resources := live.value
 			resourcesByConn[i] = resources
 		}(i, c)
 	}

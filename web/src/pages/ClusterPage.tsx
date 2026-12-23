@@ -32,6 +32,7 @@ import {
   type SDNVnet,
   type SDNZone,
 } from "@/lib/api"
+import { veOnly } from "@/lib/fleet"
 import { cn } from "@/lib/utils"
 
 // parseExtraFields turns "key=value" lines (as typed into a free-form extra
@@ -54,6 +55,7 @@ export function ClusterPage() {
   const { data: inventory, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []

@@ -42,6 +42,9 @@ export function formatBytesAtUnit(bytes: number, unitIndex: number): string {
  * meaningful threshold (always 0). Formatting every metric as a percentage
  * printed a disk's byte count as e.g. "67108864.0%". */
 export function formatAlertValue(metric: string, value: number, threshold: number): string {
+  if (metric === "node_offline") return "offline"
+  if (metric === "backup_failed") return "failed"
+  if (metric === "guest_stopped") return "stopped"
   if (metric === "cert_expiry" || metric === "connection_stale") {
     return `${value.toFixed(0)}d ≤ ${threshold.toFixed(0)}d`
   }
@@ -49,6 +52,22 @@ export function formatAlertValue(metric: string, value: number, threshold: numbe
     return formatBytes(value)
   }
   return `${value.toFixed(1)}% ≥ ${threshold.toFixed(1)}%`
+}
+
+/** What each alert metric is called on screen — user rules and built-in checks. */
+export const ALERT_METRIC_LABELS: Record<string, string> = {
+  node_cpu: "Node CPU",
+  node_mem: "Node memory",
+  node_disk: "Node disk",
+  guest_cpu: "Guest CPU",
+  guest_mem: "Guest memory",
+  guest_stopped: "Guest stopped",
+  storage_usage: "Storage usage",
+  node_offline: "Node offline",
+  backup_failed: "Backup failed",
+  cert_expiry: "Certificate expiry",
+  connection_stale: "Connection unreachable",
+  storage_orphan_disk: "Orphaned volume",
 }
 
 export function formatUptime(seconds: number): string {
@@ -130,6 +149,7 @@ export function alertUrl(alert: { metric: string; connectionId: string; resource
   if (metric.startsWith("guest_")) return guestUrl(connectionId, undefined, resourceName)
   if (metric.startsWith("storage_")) return "/storage"
   if (metric === "connection_stale") return "/connections"
+  if (metric === "backup_failed") return "/tasks"
   return "/alerts"
 }
 

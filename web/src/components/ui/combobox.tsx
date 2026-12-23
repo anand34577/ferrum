@@ -40,19 +40,20 @@ export function Combobox({
   disabled,
   searchThreshold = 8,
 }: ComboboxProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(false)
   const [search, setSearch] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)
   const selected = options.find((o) => o.value === value)
   const showSearch = options.length > searchThreshold
   const filtered = search ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase())) : options
 
+  function setOpen(next: boolean) {
+    setOpenState(next)
+    if (!next) setSearch("")
+  }
+
   useEffect(() => {
-    if (!open) {
-      setSearch("")
-      return
-    }
-    if (showSearch) inputRef.current?.focus()
+    if (open && showSearch) inputRef.current?.focus()
   }, [open, showSearch])
 
   return (

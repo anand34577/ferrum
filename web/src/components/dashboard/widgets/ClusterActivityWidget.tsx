@@ -3,7 +3,7 @@ import { StatusDot } from "@/components/ui/status-dot"
 import { Timestamp } from "@/components/ui/timestamp"
 import { api, ApiError, type ClusterLogEntry } from "@/lib/api"
 import type { WidgetSettings } from "@/lib/dashboardTypes"
-import { scopedConnection, useConnections } from "@/lib/fleet"
+import { scopedConnection, useConnections, veOnly } from "@/lib/fleet"
 import { WidgetError } from "@/components/dashboard/WidgetChrome"
 
 interface FleetLogEntry extends ClusterLogEntry {
@@ -18,7 +18,7 @@ export function ClusterActivityWidget({ settings }: { settings: WidgetSettings }
   const connId = scopedConnection(settings)
   const { data: connections, isError: connError } = useConnections()
 
-  const targets = (connections ?? []).filter((c) => connId === "all" || c.id === connId)
+  const targets = veOnly(connections ?? []).filter((c) => connId === "all" || c.id === connId)
 
   const logQueries = useQueries({
     queries: targets.map((c) => ({

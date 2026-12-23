@@ -36,7 +36,7 @@ export function ConnectionStatusWidget({ settings }: { settings: WidgetSettings 
                 <span data-tip={ov?.checkedAt}>checked {ov ? formatRelativeTime(ov.checkedAt) : "—"}</span>
               </span>
             ) : (
-              <span className="shrink-0 truncate text-xs text-[var(--status-error)]" data-tip={c.error}>
+              <span className="min-w-0 truncate text-xs text-[var(--status-error)]" data-tip={c.errorDetail ?? c.error}>
                 {c.error ?? "unreachable"}
               </span>
             )}

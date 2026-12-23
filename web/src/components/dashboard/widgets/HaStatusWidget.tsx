@@ -1,6 +1,6 @@
 import { StatusDot } from "@/components/ui/status-dot"
 import type { WidgetSettings } from "@/lib/dashboardTypes"
-import { useFleetOverview } from "@/lib/fleet"
+import { useFleetOverview, veOnly } from "@/lib/fleet"
 import { WidgetError } from "@/components/dashboard/WidgetChrome"
 
 /** Cluster quorum and HA coverage at a glance — the thing you actually check
@@ -11,7 +11,7 @@ export function HaStatusWidget({ settings: _settings }: { settings: WidgetSettin
   const { data, isError } = useFleetOverview()
   if (isError) return <WidgetError />
 
-  const conns = data ?? []
+  const conns = veOnly(data ?? [])
   const clustered = conns.filter((c) => c.cluster)
   const notQuorate = clustered.filter((c) => c.cluster && !c.cluster.quorate)
   const haTotal = conns.reduce((s, c) => s + c.haGuests, 0)

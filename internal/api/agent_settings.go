@@ -10,8 +10,8 @@ import (
 
 // agentSettingsRow is the single (id=1) agent_settings row governing the AI
 // Assistant's tool-calling loop and whether the MCP endpoint is reachable at
-// all. Both are admin-controlled and safe-by-default: MCP starts disabled,
-// and the tool-call ceiling has a generous default rather than being a
+// all. Both are admin-controlled and safe-by-default: both
+// surfaces start disabled, and the tool-call ceiling has a generous default rather than being a
 // hardcoded Go constant that would need a code change to raise.
 type agentSettingsRow struct {
 	mcpEnabled        bool
@@ -27,7 +27,7 @@ func (s *Server) loadAgentSettings(ctx context.Context) (agentSettingsRow, error
 	err := s.db.QueryRowContext(ctx, `SELECT mcp_enabled, api_enabled, max_tool_iterations FROM agent_settings WHERE id = 1`).
 		Scan(&mcpEnabled, &apiEnabled, &row.maxToolIterations)
 	if err == sql.ErrNoRows {
-		return agentSettingsRow{mcpEnabled: false, apiEnabled: true, maxToolIterations: defaultMaxToolIterations}, nil
+		return agentSettingsRow{mcpEnabled: false, apiEnabled: false, maxToolIterations: defaultMaxToolIterations}, nil
 	}
 	if err != nil {
 		return agentSettingsRow{}, err

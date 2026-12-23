@@ -15,16 +15,17 @@ import (
 type systemRow struct {
 	alertPollSeconds   int
 	corsAllowedOrigins string // comma-separated; empty means CORS stays off
+	auditRetentionDays int
 }
 
 func defaultSystemRow() systemRow {
-	return systemRow{alertPollSeconds: 60}
+	return systemRow{alertPollSeconds: 60, auditRetentionDays: 365}
 }
 
 func (s *Server) loadSystemRow(ctx context.Context) (systemRow, error) {
 	row := defaultSystemRow()
-	err := s.db.QueryRowContext(ctx, `SELECT alert_poll_seconds, cors_allowed_origins FROM system_settings WHERE id = 1`).
-		Scan(&row.alertPollSeconds, &row.corsAllowedOrigins)
+	err := s.db.QueryRowContext(ctx, `SELECT alert_poll_seconds, cors_allowed_origins, audit_retention_days FROM system_settings WHERE id = 1`).
+		Scan(&row.alertPollSeconds, &row.corsAllowedOrigins, &row.auditRetentionDays)
 	if err == sql.ErrNoRows {
 		return defaultSystemRow(), nil
 	}
@@ -36,10 +37,10 @@ func (s *Server) loadSystemRow(ctx context.Context) (systemRow, error) {
 
 func (s *Server) saveSystemRow(ctx context.Context, row systemRow) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO system_settings (id, alert_poll_seconds, cors_allowed_origins, updated_at)
-		VALUES (1, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET alert_poll_seconds = excluded.alert_poll_seconds, cors_allowed_origins = excluded.cors_allowed_origins, updated_at = excluded.updated_at`,
-		row.alertPollSeconds, row.corsAllowedOrigins, time.Now().UTC().Format(time.RFC3339))
+		INSERT INTO system_settings (id, alert_poll_seconds, cors_allowed_origins, audit_retention_days, updated_at)
+		VALUES (1, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET alert_poll_seconds = excluded.alert_poll_seconds, cors_allowed_origins = excluded.cors_allowed_origins, audit_retention_days = excluded.audit_retention_days, updated_at = excluded.updated_at`,
+		row.alertPollSeconds, row.corsAllowedOrigins, row.auditRetentionDays, time.Now().UTC().Format(time.RFC3339))
 	return err
 }
 
@@ -82,10 +83,11 @@ func (s *Server) AlertPollInterval(ctx context.Context) time.Duration {
 type systemSettingsResponse struct {
 	AlertPollSeconds   int    `json:"alertPollSeconds"`
 	CorsAllowedOrigins string `json:"corsAllowedOrigins"`
+	AuditRetentionDays int    `json:"auditRetentionDays"`
 }
 
 func toSystemSettingsResponse(row systemRow) systemSettingsResponse {
-	return systemSettingsResponse{AlertPollSeconds: row.alertPollSeconds, CorsAllowedOrigins: row.corsAllowedOrigins}
+	return systemSettingsResponse{AlertPollSeconds: row.alertPollSeconds, CorsAllowedOrigins: row.corsAllowedOrigins, AuditRetentionDays: row.auditRetentionDays}
 }
 
 func (s *Server) getSystemSettings(w http.ResponseWriter, r *http.Request) {
@@ -100,6 +102,7 @@ func (s *Server) getSystemSettings(w http.ResponseWriter, r *http.Request) {
 type systemSettingsPatch struct {
 	AlertPollSeconds   *int    `json:"alertPollSeconds"`
 	CorsAllowedOrigins *string `json:"corsAllowedOrigins"`
+	AuditRetentionDays *int    `json:"auditRetentionDays"`
 }
 
 func (s *Server) putSystemSettings(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +124,13 @@ func (s *Server) putSystemSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		row.alertPollSeconds = *patch.AlertPollSeconds
+	}
+	if patch.AuditRetentionDays != nil {
+		if *patch.AuditRetentionDays < 30 || *patch.AuditRetentionDays > 3650 {
+			writeErrorMsg(w, http.StatusBadRequest, "audit log retention must be between 30 and 3650 days")
+			return
+		}
+		row.auditRetentionDays = *patch.AuditRetentionDays
 	}
 	if patch.CorsAllowedOrigins != nil {
 		row.corsAllowedOrigins = strings.TrimSpace(*patch.CorsAllowedOrigins)

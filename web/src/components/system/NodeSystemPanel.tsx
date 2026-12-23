@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError, type NodeCertificate, type NodeDNSConfig, type NodeHosts, type NodeService, type NodeTimeInfo } from "@/lib/api"
+import { AdminOnly, useIsAdmin } from "@/lib/auth"
 
 // Services critical to reachability/cluster membership — restarting or
 // stopping these can disconnect this app from the node or split the cluster,
@@ -28,6 +29,7 @@ interface NodeSystemPanelProps {
 export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
   const base = `/connections/${connId}/nodes/${node}`
   const queryClient = useQueryClient()
+  const isAdmin = useIsAdmin()
   const confirm = useConfirm()
   // Every query below polls/refetches-on-focus by default (main.tsx's
   // global QueryClient config), and syncing form state from query data on
@@ -197,17 +199,17 @@ export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
             <>
               <div className="space-y-1.5">
                 <Label>Search domain</Label>
-                <Input value={dnsForm.search ?? ""} onChange={(e) => setDnsForm((f) => ({ ...f, search: e.target.value }))} />
+                <Input readOnly={!isAdmin} value={dnsForm.search ?? ""} onChange={(e) => setDnsForm((f) => ({ ...f, search: e.target.value }))} />
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {(["dns1", "dns2", "dns3"] as const).map((k) => (
                   <div key={k} className="space-y-1.5">
                     <Label>{k.toUpperCase()}</Label>
-                    <Input value={dnsForm[k] ?? ""} onChange={(e) => setDnsForm((f) => ({ ...f, [k]: e.target.value }))} />
+                    <Input readOnly={!isAdmin} value={dnsForm[k] ?? ""} onChange={(e) => setDnsForm((f) => ({ ...f, [k]: e.target.value }))} />
                   </div>
                 ))}
               </div>
-              <Button size="sm" loading={saveDns.isPending} onClick={() => saveDns.mutate()}>
+              <Button adminOnly size="sm" loading={saveDns.isPending} onClick={() => saveDns.mutate()}>
                 Save DNS
               </Button>
             </>
@@ -228,8 +230,8 @@ export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
               <div className="space-y-1.5">
                 <Label>Timezone (e.g. UTC, America/New_York)</Label>
                 <div className="flex gap-2">
-                  <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} />
-                  <Button size="sm" disabled={!timezone || saveTimezone.isPending} onClick={() => saveTimezone.mutate()}>
+                  <Input readOnly={!isAdmin} value={timezone} onChange={(e) => setTimezone(e.target.value)} />
+                  <Button adminOnly size="sm" disabled={!timezone || saveTimezone.isPending} onClick={() => saveTimezone.mutate()}>
                     Save
                   </Button>
                 </div>
@@ -246,8 +248,8 @@ export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
             <Skeleton className="h-32" />
           ) : (
             <>
-              <Textarea className="text-xs" rows={6} value={hostsData} onChange={(e) => setHostsData(e.target.value)} />
-              <Button size="sm" loading={saveHosts.isPending} onClick={() => saveHosts.mutate()}>
+              <Textarea readOnly={!isAdmin} aria-label="/etc/hosts" className="text-xs" rows={6} value={hostsData} onChange={(e) => setHostsData(e.target.value)} />
+              <Button adminOnly size="sm" loading={saveHosts.isPending} onClick={() => saveHosts.mutate()}>
                 Save hosts file
               </Button>
             </>
@@ -275,16 +277,16 @@ export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={running ? "ok" : "default"}>{svc.state}</Badge>
-                    <Button size="sm" variant="secondary" disabled={running || busy} onClick={() => runServiceAction(svc.service, "start")}>
+                    <Button adminOnly size="sm" variant="secondary" disabled={running || busy} onClick={() => runServiceAction(svc.service, "start")}>
                       <Play className="h-3.5 w-3.5" /> Start
                     </Button>
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => runServiceAction(svc.service, "restart")}>
+                    <Button adminOnly size="sm" variant="secondary" disabled={busy} onClick={() => runServiceAction(svc.service, "restart")}>
                       <RotateCw className="h-3.5 w-3.5" /> Restart
                     </Button>
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => runServiceAction(svc.service, "reload")}>
+                    <Button adminOnly size="sm" variant="secondary" disabled={busy} onClick={() => runServiceAction(svc.service, "reload")}>
                       Reload
                     </Button>
-                    <Button size="sm" variant="destructive" disabled={!running || busy} onClick={() => runServiceAction(svc.service, "stop")}>
+                    <Button adminOnly size="sm" variant="destructive" disabled={!running || busy} onClick={() => runServiceAction(svc.service, "stop")}>
                       <Square className="h-3.5 w-3.5" /> Stop
                     </Button>
                   </div>
@@ -324,6 +326,7 @@ export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
             </div>
           )}
 
+          <AdminOnly>
           <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
             <Button size="sm" variant="secondary" disabled={orderAcme.isPending} onClick={() => orderAcme.mutate()}>
               Order ACME certificate
@@ -356,6 +359,7 @@ export function NodeSystemPanel({ connId, node }: NodeSystemPanelProps) {
               {!uploadCert.isPending && <Upload className="h-3.5 w-3.5" />} Upload
             </Button>
           </div>
+          </AdminOnly>
         </CardContent>
       </Card>
     </div>

@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
+	"ferrum/internal/connections"
 	"ferrum/internal/pve"
 )
 
@@ -32,9 +34,11 @@ type fleetOverview struct {
 	Host         string `json:"host"`
 	Port         int    `json:"port"`
 	Online       bool   `json:"online"`
-	Error        string `json:"error,omitempty"`
-	LatencyMs    int64  `json:"latencyMs,omitempty"` // round-trip time of the cluster/resources call
-	CheckedAt    string `json:"checkedAt"`           // RFC3339 timestamp of this poll, regardless of outcome
+	Error        string `json:"error,omitempty"`       // what happened, in plain words
+	ErrorDetail  string `json:"errorDetail,omitempty"` // the original error
+	Slow         bool   `json:"slow,omitempty"`        // no answer yet; figures, if any, are the previous ones
+	LatencyMs    int64  `json:"latencyMs,omitempty"`   // round-trip time of the cluster/resources call
+	CheckedAt    string `json:"checkedAt"`             // RFC3339 timestamp of this poll, regardless of outcome
 
 	// Nil for standalone servers (no cluster manager); quorate mirrors
 	// /cluster/status.
@@ -51,6 +55,8 @@ type fleetOverview struct {
 	Sto fleetStorageSummary `json:"storage"`
 
 	Alerts fleetAlertSummary `json:"alerts"`
+
+	Datastores int `json:"datastores,omitempty"` // Backup Servers only
 }
 
 type fleetCluster struct {
@@ -171,53 +177,43 @@ func (s *Server) buildFleetEntry(ctx context.Context, id, connType, name, host s
 		Alerts: alerts,
 	}
 
-	start := time.Now()
+	fail := func(err error) fleetOverview {
+		entry.Slow = errors.Is(err, connections.ErrSlow)
+		entry.Error, entry.ErrorDetail = connections.Explain(err), err.Error()
+		entry.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+		return entry
+	}
+
 	if connType == "pbs" {
-		// PBS hosts don't serve /cluster/resources — probed through the PVE
-		// client they'd all report offline. Check reachability with the
-		// cheapest authenticated PBS call instead; the PBS pages supply the
-		// usage detail, the fleet grid only needs up/down + latency here.
-		err := s.connections.RetryOnUnauthorized(id, func() error {
-			client, cerr := s.connections.PBSClientFor(ctx, id)
-			if cerr != nil {
-				return cerr
-			}
-			_, cerr = client.ListDatastores(ctx)
-			return cerr
-		})
-		entry.LatencyMs = time.Since(start).Milliseconds()
-		entry.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+		// The PBS pages supply the usage detail; the fleet grid only needs
+		// up/down + latency here.
+		stores, err := s.fleetDatastores(ctx, id, fleetWait)
 		if err != nil {
-			entry.Error = err.Error()
-			return entry
+			return fail(err)
 		}
-		entry.Online = true
+		entry.Online, entry.Slow = true, stores.stale
+		entry.LatencyMs = stores.took.Milliseconds()
+		entry.CheckedAt = stores.at.UTC().Format(time.RFC3339)
+		entry.Datastores = len(stores.value)
 		return entry
 	}
 
-	client, err := s.clientFor(ctx, id)
+	live, err := s.fleetResources(ctx, id, fleetWait)
 	if err != nil {
-		entry.Error = err.Error()
-		entry.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		return entry
+		return fail(err)
 	}
+	resources := live.value
+	entry.Online, entry.Slow = true, live.stale
+	entry.LatencyMs = live.took.Milliseconds()
+	entry.CheckedAt = live.at.UTC().Format(time.RFC3339)
 
-	resources, err := client.ClusterResources(ctx)
-	entry.LatencyMs = time.Since(start).Milliseconds()
-	entry.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-	if err != nil {
-		entry.Error = err.Error()
-		return entry
-	}
-	entry.Online = true
-
-	if status, err := client.ClusterStatus(ctx); err == nil {
-		for _, row := range status {
+	if status, err := s.fleetClusterStatus(ctx, id, fleetWait); err == nil {
+		for _, row := range status.value {
 			if row.Type == "cluster" {
 				entry.Cluster = &fleetCluster{
 					Name:    row.Name,
 					Quorate: row.Quorate == 1,
-					Nodes:   countType(status, "node"),
+					Nodes:   countType(status.value, "node"),
 				}
 				break
 			}

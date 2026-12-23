@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ConnectionProblem } from "@/components/ui/connection-problem"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Label } from "@/components/ui/label"
@@ -44,12 +45,15 @@ import { TypeChip } from "@/components/ui/type-chip"
 import { CreateGuestDialog } from "@/components/inventory/CreateGuestDialog"
 import { GuestDetailDialog } from "@/components/inventory/GuestDetailDialog"
 import { api, ApiError, type ClusterResource, type ConnectionInventory } from "@/lib/api"
+import { useIsAdmin } from "@/lib/auth"
+import { veOnly } from "@/lib/fleet"
 import { buildConsoleUrl, openConsolePopup } from "@/lib/console"
 import { cn, formatBytes, formatPercent, formatUptime, guestDotStatus } from "@/lib/utils"
 
 const EXPANDED_KEY = "ferrum:inventory-expanded"
 
 export function InventoryPage() {
+  const isAdmin = useIsAdmin()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const location = useLocation()
@@ -128,6 +132,7 @@ export function InventoryPage() {
   const { data, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
     refetchInterval: 15_000,
   })
 
@@ -205,19 +210,21 @@ export function InventoryPage() {
   }
 
   async function bulkPower(action: string) {
-    if (action === "stop" || action === "reset") {
+    if (action !== "start") {
+      const guests = `${selected.size} guest${selected.size === 1 ? "" : "s"}`
       const ok = await confirm({
-        title: `Bulk ${action} ${selected.size} guests?`,
+        title: action === "shutdown" ? `Shut down ${guests}?` : `Hard-reset ${guests}?`,
         description: (
           <>
-            {action === "stop"
-              ? "Each selected guest is killed immediately — unsaved data inside the guests is lost."
-              : "Each selected guest is hard-reset, like pressing the hardware reset button."}
+            {action === "shutdown"
+              ? "Each selected guest shuts down cleanly and stays off until someone starts it."
+              : "Each selected guest is hard-reset, like pressing the hardware reset button. Unsaved data inside the guests is lost."}
             <br />
             <span className="mt-1.5 block text-[var(--text-muted)]">{selectedNameList()}</span>
           </>
         ),
-        confirmLabel: action === "stop" ? "Hard-stop all" : "Hard-reset all",
+        confirmLabel: action === "shutdown" ? `Shut down ${guests}` : `Hard-reset ${guests}`,
+        requireText: selected.size > 20 ? String(selected.size) : undefined,
       })
       if (!ok) return
     }
@@ -327,6 +334,12 @@ export function InventoryPage() {
   // group that contains at least one match; clearing the filter restores
   // whatever the user had manually expanded/collapsed.
   const filtersActive = !!(search || statusTypes.length || guestTypes.length || poolFilter.length)
+  function clearFilters() {
+    setSearch("")
+    setStatusTypes([])
+    setGuestTypes([])
+    setPoolFilter([])
+  }
   function guestMatches(r: ClusterResource) {
     if (statusTypes.length > 0 && !statusTypes.includes(r.status ?? "")) return false
     if (guestTypes.length > 0 && !guestTypes.includes(r.type)) return false
@@ -498,14 +511,25 @@ export function InventoryPage() {
         <EmptyState
           icon={Server}
           title="No connections configured yet"
-          description="Add a Proxmox host or cluster to start managing your fleet from here."
+          description={isAdmin ? "Add a Proxmox host or cluster to start managing your fleet from here." : "Ask an administrator to add a Proxmox host or cluster."}
           action={
-            <Link to="/connections">
-              <Button>
-                <Plus className="h-4 w-4" /> Add connection
-              </Button>
-            </Link>
+            isAdmin ? (
+              <Link to="/connections">
+                <Button>
+                  <Plus className="h-4 w-4" /> Add connection
+                </Button>
+              </Link>
+            ) : undefined
           }
+        />
+      )}
+
+      {!isError && !isLoading && filtersActive && allGuests.length > 0 && !allGuests.some(guestMatches) && (
+        <EmptyState
+          icon={Server}
+          title="No guests match your search"
+          description={`${allGuests.length} guest${allGuests.length === 1 ? " is" : "s are"} hidden by the search or filters above.`}
+          action={<Button variant="secondary" onClick={clearFilters}>Clear search and filters</Button>}
         />
       )}
 
@@ -532,17 +556,21 @@ export function InventoryPage() {
                   <span className="truncate font-medium">{conn.name}</span>
                   {/* Secondary on phones: the fixed-width count used to win the
                       space fight and squeeze the connection name to nothing. */}
-                  <span className="hidden shrink-0 text-xs text-[var(--text-faint)] tabular sm:inline">
+                  <span className={cn("hidden shrink-0 text-xs text-[var(--text-faint)] tabular", conn.online && "sm:inline")}>
                     {nodes.length} node{nodes.length === 1 ? "" : "s"} · {connGuestCount} guest{connGuestCount === 1 ? "" : "s"}
                   </span>
                 </button>
-                <span className="flex shrink-0 items-center gap-1.5 text-xs" data-tip={conn.online ? "Online" : conn.error ?? "Offline"}>
-                  <StatusDot status={conn.online ? "ok" : "error"} />
-                  {conn.online && <span className="sr-only">Online</span>}
-                  {!conn.online && <span className="max-w-48 truncate text-[var(--status-error)]">{conn.error ?? "Offline"}</span>}
+                <span className="flex shrink-0 items-center gap-1.5 text-xs">
+                  <StatusDot status={conn.slow ? "warn" : conn.online ? "ok" : "error"} />
+                  {conn.online ? (
+                    conn.slow ? <span className="text-[var(--status-warn)]">Slow to answer</span> : <span className="sr-only">Online</span>
+                  ) : (
+                    <span className={conn.slow ? "text-[var(--status-warn)]" : "text-[var(--status-error)]"}>{conn.slow ? "No answer yet" : "Offline"}</span>
+                  )}
                 </span>
                 {conn.online && (
                   <Button
+                    adminOnly
                     size="sm"
                     variant="secondary"
                     onClick={() => setCreateDialogConn({ connId: conn.connectionId, nodes })}
@@ -553,13 +581,16 @@ export function InventoryPage() {
                 )}
               </div>
 
-              {connExpanded && (
+              {!conn.online && <ConnectionProblem message={conn.error ?? "This connection can't be reached."} detail={conn.errorDetail} className="px-4 pb-4" />}
+
+              {connExpanded && conn.online && (
                 <CardContent className="space-y-1 pt-0">
                   {nodes.map((node) => {
                     const nodeKey = `${conn.connectionId}/${node.node}`
                     const guests = guestsByNode.filter((g) => g.node === node.node)
                     const nodeExpanded = (expanded?.has(nodeKey) ?? false) || (filtersActive && guests.length > 0)
                     const guestsCapped = !filtersActive && !revealedNodes.has(nodeKey) && guests.length > GUEST_RENDER_CAP
+                    const reachable = node.status === "online"
                     const visibleGuests = guestsCapped ? guests.slice(0, GUEST_RENDER_CAP) : guests
                     return (
                       <div key={nodeKey}>
@@ -571,7 +602,7 @@ export function InventoryPage() {
                           <div className="flex min-w-0 flex-1 items-center gap-2">
                             <button
                               onClick={() => toggle(nodeKey)}
-                              className="flex shrink-0 items-center gap-2 rounded-sm"
+                              className="flex min-h-6 min-w-6 shrink-0 items-center gap-2 rounded-sm"
                               aria-expanded={nodeExpanded}
                               aria-label={`${nodeExpanded ? "Collapse" : "Expand"} ${node.node}`}
                             >
@@ -582,7 +613,7 @@ export function InventoryPage() {
                             </button>
                             <Link
                               to={`/nodes/${conn.connectionId}/${node.node}`}
-                              className="min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline"
+                              className="min-w-0 truncate py-0.5 text-sm font-medium leading-5 underline-offset-2 hover:underline"
                               data-tip={`Open ${node.node}`}
                             >
                               {node.node}
@@ -609,7 +640,7 @@ export function InventoryPage() {
                         {nodeExpanded && (
                           <div className="ml-8 space-y-0.5 border-l border-[var(--border)] pl-3">
                             {guests.length === 0 && (
-                              <p className="py-1 text-xs text-[var(--text-muted)]">No guests on this node.</p>
+                              <p className="py-1 text-xs text-[var(--text-muted)]">{filtersActive ? "No guests on this node match your search." : "No guests on this node."}</p>
                             )}
                             {visibleGuests.map((guest) => (
                               <div
@@ -623,11 +654,13 @@ export function InventoryPage() {
                                   highlightId === guest.id && "bg-[color-mix(in_oklab,var(--color-brand-500)_16%,transparent)] ring-1 ring-[var(--ring)]",
                                 )}
                               >
-                                <Checkbox
-                                  checked={selected.has(`${conn.connectionId}:${guest.id}`)}
-                                  onCheckedChange={() => toggleSelected(conn.connectionId, guest)}
-                                  aria-label={`Select ${guest.name}`}
-                                />
+                                {isAdmin && (
+                                  <Checkbox
+                                    checked={selected.has(`${conn.connectionId}:${guest.id}`)}
+                                    onCheckedChange={() => toggleSelected(conn.connectionId, guest)}
+                                    aria-label={`Select ${guest.name}`}
+                                  />
+                                )}
                                 <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
                                   {/* Status leads the row: a dot, not a text chip —
                                       the type chip says VM vs LXC, the name carries
@@ -642,7 +675,7 @@ export function InventoryPage() {
                                   </span>
                                   <TypeChip type={guest.type} />
                                   <button
-                                    className="min-w-0 truncate text-sm hover:underline"
+                                    className="min-h-6 min-w-0 truncate text-sm hover:underline"
                                     onClick={() => setSelectedGuest({ connId: conn.connectionId, guest })}
                                   >
                                     {guest.name}
@@ -683,7 +716,7 @@ export function InventoryPage() {
                                   {/* Direct console access — one click, no menu.
                                       Running guests only; a stopped VM/container
                                       has nothing to attach to. */}
-                                  {guest.status === "running" && (
+                                  {isAdmin && reachable && guest.status === "running" && (
                                     <Hint label="Open console">
                                       <Button
                                         size="icon-sm"
@@ -696,6 +729,12 @@ export function InventoryPage() {
                                       </Button>
                                     </Hint>
                                   )}
+                                  {!reachable && isAdmin && (
+                                    <span className="text-xs text-[var(--text-muted)]" data-tip="Proxmox can't act on this guest until its node is back">
+                                      Node {node.status ?? "unknown"}
+                                    </span>
+                                  )}
+                                  {isAdmin && reachable && (
                                   <DropdownMenu>
                                     <Hint label="Power & console">
                                       <DropdownMenuTrigger asChild>
@@ -744,6 +783,7 @@ export function InventoryPage() {
                                       )}
                                     </DropdownMenuContent>
                                   </DropdownMenu>
+                                  )}
                                 </span>
                               </div>
                             ))}

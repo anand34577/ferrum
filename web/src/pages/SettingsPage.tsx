@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { api, ApiError, type ClusterResource, type ConnectionInventory, type DatacenterOptions, type Subscription } from "@/lib/api"
+import { veOnly } from "@/lib/fleet"
 import { dangerousExtraKeys, parseExtraLines } from "@/lib/utils"
 
 // Options DatacenterOptionsForm already has a named field for — sent via
@@ -35,16 +36,16 @@ import { dangerousExtraKeys, parseExtraLines } from "@/lib/utils"
 const NAMED_OPTION_KEYS = new Set(["keyboard", "console", "http_proxy", "email_from", "mac_prefix", "description"])
 
 const SECTIONS = [
-  { id: "appearance", label: "Appearance" },
-  { id: "defaults", label: "Account defaults" },
   { id: "security", label: "Security" },
-  { id: "system", label: "System" },
+  { id: "sso", label: "Single sign-on" },
   { id: "notifications", label: "Notifications" },
   { id: "digest", label: "Health digest" },
+  { id: "system", label: "System" },
   { id: "lifecycle", label: "Snapshot retention" },
-  { id: "sso", label: "Single sign-on" },
-  { id: "ai", label: "AI providers" },
   { id: "api", label: "API & MCP" },
+  { id: "ai", label: "AI providers" },
+  { id: "appearance", label: "Appearance" },
+  { id: "defaults", label: "Account defaults" },
   { id: "datacenter", label: "Datacenter" },
   { id: "about", label: "About" },
 ]
@@ -53,6 +54,7 @@ export function SettingsPage() {
   const { data: inventory, isLoading, isError, refetch } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
   })
   const connections = inventory ?? []
   const [connId, setConnId] = useState("")
@@ -67,7 +69,7 @@ export function SettingsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Settings"
-        description="Appearance, security, notifications, AI providers, and datacenter-wide options — yours and this instance's."
+        description="Sign-in, notifications, background checks and integrations for everyone on this Ferrum instance."
         icon={SettingsIcon}
       />
 
@@ -98,14 +100,10 @@ export function SettingsPage() {
         </nav>
 
         <div className="min-w-0 space-y-4">
-          <section id="appearance" className="scroll-mt-4"><AppearanceCard /></section>
-          <section id="defaults" className="scroll-mt-4"><DefaultPreferencesCard /></section>
           <section id="security" className="scroll-mt-4"><SecuritySettingsCard /></section>
-          <section id="system" className="scroll-mt-4"><SystemSettingsCard /></section>
+          <section id="sso" className="scroll-mt-4"><OIDCSettingsCard /></section>
           <section id="notifications" className="scroll-mt-4"><NotificationsSettingsCard /></section>
           <section id="digest" className="scroll-mt-4"><DigestSettingsCard /></section>
-          <section id="lifecycle" className="scroll-mt-4"><LifecycleSettingsCard /></section>
-
           <Link
             to="/alerts"
             className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 text-sm shadow-card transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)]"
@@ -119,10 +117,12 @@ export function SettingsPage() {
             </span>
             <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
           </Link>
-
-          <section id="sso" className="scroll-mt-4"><OIDCSettingsCard /></section>
-          <section id="ai" className="scroll-mt-4"><AIProvidersCard /></section>
+          <section id="system" className="scroll-mt-4"><SystemSettingsCard /></section>
+          <section id="lifecycle" className="scroll-mt-4"><LifecycleSettingsCard /></section>
           <section id="api" className="scroll-mt-4"><AgentSettingsCard /></section>
+          <section id="ai" className="scroll-mt-4"><AIProvidersCard /></section>
+          <section id="appearance" className="scroll-mt-4"><AppearanceCard /></section>
+          <section id="defaults" className="scroll-mt-4"><DefaultPreferencesCard /></section>
 
           <section id="datacenter" className="scroll-mt-4 space-y-4">
             {isError ? (

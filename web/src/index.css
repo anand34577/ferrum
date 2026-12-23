@@ -107,7 +107,7 @@
   --border-strong: #cdd2da;
   --text: #11141a;
   --text-muted: #5b6270;
-  --text-faint: #6e7480; /* 4.6:1 on white — WCAG AA for the 10-11px text that uses it */
+  --text-faint: #666c77;
   --ring: var(--accent-600);
 
   /* Default accent ramp — oxide, the color of weathered iron (see the brand
@@ -129,7 +129,7 @@
      so "this needs attention" never gets mistaken for "this is Ferrum's
      accent": ok is green (~150°), warn is gold (~42°), error is crimson
      (~4°). */
-  --status-ok: #1f8a4c;
+  --status-ok: #1a7a42;
   --status-warn: #8a6208; /* 5.1:1 on white */
   --status-error: #c62828;
   --status-info: #3667b6;
@@ -438,8 +438,8 @@
   --bg: #eef0f3;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --status-ok: #15883f;
-  --status-warn: #b45f06;
+  --status-ok: #137a38;
+  --status-warn: #a25605;
   --status-error: #c22525;
   --status-info: #0e7f95;
 }
@@ -544,7 +544,7 @@
   --border-strong: #cfc7b0;
   --text: #221f19;
   --text-muted: #6b6455;
-  --text-faint: #7a7364;
+  --text-faint: #6e675a;
   --track: #e3ddce;
 }
 [data-look="paper"].dark {
@@ -705,8 +705,8 @@
   --text-muted: #33342f;
   --text-faint: #46473f;
   --track: #d8d6c9;
-  --status-ok: #0f7a2e;
-  --status-warn: #a85b00;
+  --status-ok: #0e752c;
+  --status-warn: #9a5300;
   --status-error: #b3121f;
   --status-info: #164a9c;
   --sidebar-bg: #0a0a0a;
@@ -765,11 +765,11 @@
   --border: #ddd6bc;
   --border-strong: #c3bb9c;
   --text: #073642;
-  --text-muted: #657b83;
-  --text-faint: #7c8f96;
-  --status-ok: #6b8e00;
-  --status-warn: #9d7500;
-  --status-error: #d2282a;
+  --text-muted: #586b72;
+  --text-faint: #5a6a70;
+  --status-ok: #557100;
+  --status-warn: #856300;
+  --status-error: #c82628;
   --status-info: #1e7cb8;
   --track: #e4dcc2;
   --elev-xs: 0 1px 2px rgb(101 123 131 / 0.08);
@@ -787,11 +787,11 @@
   --border: #114b5f;
   --border-strong: #1c6280;
   --text: #eee8d5;
-  --text-muted: #93a1a1;
-  --text-faint: #839496;
+  --text-muted: #9ba8a8;
+  --text-faint: #9aa8aa;
   --status-ok: #a3be3c;
   --status-warn: #e0a72e;
-  --status-error: #ff6e64;
+  --status-error: #ff7f76;
   --status-info: #5fb3e0;
   --track: #114b5f;
   --elev-xs: 0 1px 2px rgb(0 0 0 / 0.35);
@@ -892,9 +892,9 @@
   --bg-muted: #e2edf1;
   --border: #cfe2e8;
   --border-strong: #a9c7d0;
-  --status-ok: #0f9d68;
-  --status-warn: #b5790a;
-  --status-error: #d13f4f;
+  --status-ok: #0b784f;
+  --status-warn: #906008;
+  --status-error: #c42f3f;
   --status-info: #1f8fc4;
   --elev-card: 0 8px 22px rgb(20 130 150 / 0.1);
   --card-shadow-hover: 0 14px 32px rgb(20 130 150 / 0.16);

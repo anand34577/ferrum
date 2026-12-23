@@ -20,8 +20,16 @@ func newDB(driver string, sqlDB *sql.DB) *DB {
 	return &DB{DB: sqlDB, driver: driver}
 }
 
+// isPostgres accepts both names Postgres goes by here: "postgres" is the
+// config value, "pgx" is the database/sql driver store.Open registers it
+// under. Matching only the first left every "?" unrewritten, so a Postgres
+// deployment died on its first seeded INSERT.
+func isPostgres(driver string) bool {
+	return driver == "postgres" || driver == "pgx"
+}
+
 func (d *DB) rebind(query string) string {
-	if d.driver != "postgres" {
+	if !isPostgres(d.driver) {
 		return query
 	}
 	return rebindPostgres(query)
@@ -94,7 +102,7 @@ type Tx struct {
 }
 
 func (t *Tx) rebind(query string) string {
-	if t.driver != "postgres" {
+	if !isPostgres(t.driver) {
 		return query
 	}
 	return rebindPostgres(query)
@@ -110,6 +118,10 @@ func (t *Tx) ExecContext(ctx context.Context, query string, args ...any) (sql.Re
 
 func (t *Tx) Query(query string, args ...any) (*sql.Rows, error) {
 	return t.Tx.Query(t.rebind(query), args...)
+}
+
+func (t *Tx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return t.Tx.QueryRowContext(ctx, t.rebind(query), args...)
 }
 
 func (t *Tx) QueryRow(query string, args ...any) *sql.Row {

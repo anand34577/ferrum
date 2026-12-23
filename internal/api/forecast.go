@@ -344,7 +344,7 @@ func (s *Server) fleetCapacityWarnings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections WHERE type = 'pve' ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return

@@ -2,14 +2,10 @@ package poller
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 
 	"ferrum/internal/connections"
 	"ferrum/internal/pve"
@@ -44,9 +40,12 @@ const (
 	// node) certificate fetch runs, independent of the alert poll interval:
 	// certificate lifetimes are measured in weeks, not seconds.
 	certCheckInterval = 6 * time.Hour
+	// certRecheckInterval applies while a certificate alert is open, so a
+	// renewal clears it within the hour rather than half a day later.
+	certRecheckInterval = 30 * time.Minute
 )
 
-// ensureSystemAlertRules seeds the two built-in rules once so they always
+// ensureSystemAlertRules seeds the built-in rules once so they always
 // exist for evaluateOnce to attach instances to — safe to call on every
 // Run() start; a second call is a no-op.
 func (e *AlertEvaluator) ensureSystemAlertRules(ctx context.Context) {
@@ -54,6 +53,8 @@ func (e *AlertEvaluator) ensureSystemAlertRules(ctx context.Context) {
 	rules := []struct{ id, name, metric string }{
 		{certExpiryRuleID, "Certificate expiring soon (built-in)", "cert_expiry"},
 		{connectionStaleRuleID, "Connection not recently verified (built-in)", "connection_stale"},
+		{nodeOfflineRuleID, "Node offline (built-in)", "node_offline"},
+		{backupFailedRuleID, "Backup failed (built-in)", "backup_failed"},
 	}
 	for _, ru := range rules {
 		if _, err := e.db.ExecContext(ctx, `
@@ -92,69 +93,104 @@ func (e *AlertEvaluator) checkConnectionStaleness(ctx context.Context, conns []c
 		daysStale := age.Hours() / 24
 		switch {
 		case age >= staleCritical:
-			e.upsertSystemAlert(ctx, connectionStaleRuleID, "connection_stale", conn, resourceID, conn.Name, daysStale, staleCritical.Hours()/24, "critical")
+			e.raiseStale(ctx, conn, resourceID, daysStale, staleCritical, "critical")
 		case age >= staleWarn:
-			e.upsertSystemAlert(ctx, connectionStaleRuleID, "connection_stale", conn, resourceID, conn.Name, daysStale, staleWarn.Hours()/24, "warning")
+			e.raiseStale(ctx, conn, resourceID, daysStale, staleWarn, "warning")
 		default:
 			e.resolveIfActive(ctx, connectionStaleRuleID, resourceID)
 		}
 	}
 }
 
+func (e *AlertEvaluator) raiseStale(ctx context.Context, conn connections.Info, resourceID string, days float64, limit time.Duration, severity string) {
+	e.raiseAlert(ctx, alertInput{
+		RuleID: connectionStaleRuleID, Metric: "connection_stale", Conn: conn, ResourceID: resourceID, ResourceName: conn.Name,
+		Value: days, Threshold: limit.Hours() / 24, Severity: severity, Escalates: true,
+		Message: fmt.Sprintf("Ferrum has not successfully polled %q in %.0f day(s)", conn.Name, days),
+	})
+}
+
 // checkCertificateExpiry fetches every node's TLS certificates (PVE's
 // /nodes/{node}/certificates/info) for every PVE connection and alerts on
-// ones nearing expiry. Gated to certCheckInterval since it costs one HTTP
-// round trip per node, on top of the per-connection cluster/resources call
-// evaluateOnce already made this tick — resourcesByConn is that call's
-// result, shared in rather than re-fetched per connection here.
+// ones nearing expiry. It costs one HTTP round trip per node, so each
+// connection is checked at its own slow pace; one that was unreachable when
+// its turn came is checked on the next poll that reaches it.
+// resourcesByConn is this tick's cluster/resources, shared in rather than
+// fetched again.
+//
+// An alert here stays open until a later check finds the certificate
+// renewed or gone. "Not checked this tick" is never a reason to resolve it.
 //
 // PBS certificate monitoring isn't implemented: PBS cert info needs its own
 // client work rather than reusing this PVE call shape, so only PVE
 // connections are covered here.
 func (e *AlertEvaluator) checkCertificateExpiry(ctx context.Context, conns []connections.Info, resourcesByConn map[string][]pve.ClusterResource) {
-	e.certCheckMu.Lock()
-	due := e.lastCertCheck.IsZero() || time.Since(e.lastCertCheck) >= certCheckInterval
-	if due {
-		e.lastCertCheck = time.Now()
+	open := map[string]bool{}
+	for _, resourceID := range e.openResources(ctx, certExpiryRuleID) {
+		connID, _, _ := strings.Cut(resourceID, "|")
+		open[connID] = true
 	}
-	e.certCheckMu.Unlock()
-	if !due {
-		return
-	}
-
 	for _, conn := range conns {
 		resources, ok := resourcesByConn[conn.ID]
 		if !ok {
 			continue // unreachable (or PBS) this tick — already covered by connection_health/staleness
 		}
-		for _, res := range resources {
-			if res.Type != "node" || res.Node == "" {
+		interval := certCheckInterval
+		if open[conn.ID] {
+			interval = certRecheckInterval
+		}
+		if last, checked := e.certChecked[conn.ID]; checked && time.Since(last) < interval {
+			continue
+		}
+		e.certChecked[conn.ID] = time.Now()
+		e.checkConnectionCertificates(ctx, conn, resources)
+	}
+}
+
+func (e *AlertEvaluator) checkConnectionCertificates(ctx context.Context, conn connections.Info, resources []pve.ClusterResource) {
+	unread := map[string]bool{} // nodes whose certificates couldn't be read
+	seen := map[string]bool{}
+	for _, res := range resources {
+		if res.Type != "node" || res.Node == "" {
+			continue
+		}
+		certs, err := e.nodeCertificates(ctx, conn.ID, res.Node)
+		if err != nil {
+			unread[res.Node] = true
+			slog.Warn("alert evaluator: fetching node certificates failed", "connectionId", conn.ID, "node", res.Node, "error", err)
+			continue
+		}
+		for _, cert := range certs {
+			if cert.NotAfter == 0 {
 				continue
 			}
-			certs, err := e.nodeCertificates(ctx, conn.ID, res.Node)
-			if err != nil {
-				slog.Warn("alert evaluator: fetching node certificates failed", "connectionId", conn.ID, "node", res.Node, "error", err)
+			daysLeft := time.Until(time.Unix(cert.NotAfter, 0)).Hours() / 24
+			resourceID := fmt.Sprintf("%s|cert|%s|%s", conn.ID, res.Node, cert.Filename)
+			seen[resourceID] = true
+			severity, limit := "warning", certWarnDays
+			if daysLeft <= certCriticalDays {
+				severity, limit = "critical", certCriticalDays
+			}
+			if daysLeft > certWarnDays {
+				e.resolveIfActive(ctx, certExpiryRuleID, resourceID)
 				continue
 			}
-			for _, cert := range certs {
-				if cert.NotAfter == 0 {
-					continue
-				}
-				notAfter := time.Unix(cert.NotAfter, 0).UTC()
-				daysLeft := time.Until(notAfter).Hours() / 24
-				resourceID := fmt.Sprintf("%s|cert|%s|%s", conn.ID, res.Node, cert.Filename)
-				name := fmt.Sprintf("%s: %s", res.Node, cert.Filename)
-				switch {
-				case daysLeft <= certCriticalDays:
-					e.upsertSystemAlert(ctx, certExpiryRuleID, "cert_expiry", conn, resourceID, name, daysLeft, certCriticalDays, "critical")
-				case daysLeft <= certWarnDays:
-					e.upsertSystemAlert(ctx, certExpiryRuleID, "cert_expiry", conn, resourceID, name, daysLeft, certWarnDays, "warning")
-				default:
-					e.resolveIfActive(ctx, certExpiryRuleID, resourceID)
-				}
+			message := fmt.Sprintf("Certificate %q of node %s (%s) expires in %.0f day(s)", cert.Filename, res.Node, conn.Name, daysLeft)
+			if daysLeft <= 0 {
+				message = fmt.Sprintf("Certificate %q of node %s (%s) has expired", cert.Filename, res.Node, conn.Name)
 			}
+			e.raiseAlert(ctx, alertInput{
+				RuleID: certExpiryRuleID, Metric: "cert_expiry", Conn: conn,
+				ResourceID: resourceID, ResourceName: res.Node + ": " + cert.Filename,
+				Value: daysLeft, Threshold: limit, Severity: severity, Message: message, Escalates: true,
+			})
 		}
 	}
+	// Certificates (or whole nodes) that no longer exist.
+	e.resolveOthers(ctx, certExpiryRuleID, conn.ID+"|cert|", func(resourceID string) bool {
+		node, _, _ := strings.Cut(strings.TrimPrefix(resourceID, conn.ID+"|cert|"), "|")
+		return seen[resourceID] || unread[node]
+	})
 }
 
 // nodeCertificates fetches one node's certificates, re-resolving the client
@@ -171,65 +207,4 @@ func (e *AlertEvaluator) nodeCertificates(ctx context.Context, connID, node stri
 		return cerr
 	})
 	return certs, err
-}
-
-// upsertSystemAlert is upsertActive's counterpart for the built-in rules
-// above: same insert-or-update-preserving-silence shape, but severity is
-// computed per-instance (closer to expiry = worse) rather than copied from
-// a single rule-wide severity, and "value" is a day count where lower is
-// worse instead of a percentage where higher is worse.
-func (e *AlertEvaluator) upsertSystemAlert(ctx context.Context, ruleID, metric string, conn connections.Info, resourceID, resourceName string, value, threshold float64, severity string) {
-	now := time.Now().UTC().Format(time.RFC3339)
-	var existingID, existingStatus string
-	// Only ErrNoRows means "new"; any other lookup error is unknown state —
-	// skip the whole upsert rather than risk a duplicate notification.
-	err := e.db.QueryRowContext(ctx, `SELECT id, status FROM alert_instances WHERE rule_id = ? AND resource_id = ?`, ruleID, resourceID).Scan(&existingID, &existingStatus)
-	isNew := errors.Is(err, sql.ErrNoRows)
-	if err != nil && !isNew {
-		slog.Error("alert evaluator: checking for an existing built-in alert failed", "rule", ruleID, "resource", resourceID, "error", err)
-		return
-	}
-	// A resolved instance firing again is a new incident — see upsertActive.
-	// Without this, a certificate that was renewed and later drifted toward
-	// expiry again would never warn a second time.
-	isNew = isNew || existingStatus == "resolved"
-
-	if _, err := e.db.ExecContext(ctx, `
-		INSERT INTO alert_instances (id, rule_id, connection_id, connection_name, resource_id, resource_name, metric, value, threshold, severity, status, triggered_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-		ON CONFLICT (rule_id, resource_id) DO UPDATE SET
-			value = excluded.value,
-			threshold = excluded.threshold,
-			severity = excluded.severity,
-			updated_at = excluded.updated_at,
-			connection_name = excluded.connection_name,
-			resource_name = excluded.resource_name,
-			triggered_at = CASE WHEN alert_instances.status = 'resolved' THEN excluded.triggered_at ELSE alert_instances.triggered_at END,
-			resolved_at = NULL,
-			status = CASE WHEN alert_instances.status = 'silenced' THEN 'silenced' ELSE 'active' END`,
-		uuid.NewString(), ruleID, conn.ID, conn.Name, resourceID, resourceName, metric, value, threshold, severity, now, now,
-	); err != nil {
-		slog.Error("alert evaluator: persisting built-in alert failed", "rule", ruleID, "error", err)
-		return
-	}
-	if !isNew {
-		return
-	}
-	slog.Warn("built-in alert triggered", "rule", ruleID, "connection", conn.Name, "resource", resourceName, "value", value, "severity", severity)
-	if e.notifier == nil {
-		return
-	}
-	title := fmt.Sprintf("[%s] %s", strings.ToUpper(severity), resourceName)
-	var message string
-	if metric == "cert_expiry" {
-		message = fmt.Sprintf("Certificate %q on %s expires in %.0f day(s)", resourceName, conn.Name, value)
-	} else {
-		message = fmt.Sprintf("Ferrum has not successfully polled %q in %.0f day(s)", conn.Name, value)
-	}
-	emails := e.optedInEmails(context.Background())
-	go func() {
-		for _, err := range e.notifier.Notify(context.Background(), title, message, emails...) {
-			slog.Error("built-in alert notification failed", "error", err)
-		}
-	}()
 }

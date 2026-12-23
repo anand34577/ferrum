@@ -18,6 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type ClusterResource, type ConnectionInventory, type Pool, type PoolDetail } from "@/lib/api"
+import { AdminOnly } from "@/lib/auth"
+import { veOnly } from "@/lib/fleet"
 import { cn } from "@/lib/utils"
 
 export function PoolsPage() {
@@ -28,6 +30,7 @@ export function PoolsPage() {
   const { data: inventory, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []
@@ -110,7 +113,7 @@ export function PoolsPage() {
         />
       ) : (
         <>
-          <CollapsibleCard title="New pool">
+          <CollapsibleCard adminOnly title="New pool">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -234,7 +237,7 @@ function PoolRow({
           {pool.comment && <span className="truncate text-xs text-[var(--text-muted)]">{pool.comment}</span>}
         </button>
         <Hint label="Delete pool">
-          <Button
+          <Button adminOnly
             size="icon"
             variant="ghost-danger"
             className="shrink-0"
@@ -272,7 +275,7 @@ function PoolRow({
                 {m.vmid && <span className="font-mono text-[var(--text-muted)] tabular">#{m.vmid}</span>}
                 {m.vmid && (
                   <Hint label="Remove from pool">
-                    <Button
+                    <Button adminOnly
                       size="icon-sm"
                       variant="ghost-danger"
                       aria-label={`Remove ${m.name ?? m.vmid} from pool`}
@@ -289,6 +292,7 @@ function PoolRow({
               </div>
             ))}
           </div>
+          <AdminOnly>
           <div className="flex items-center gap-2 pt-1">
             {/* Guests on this connection, straight from inventory — no more
                 typing raw VMIDs and hoping they exist. A Combobox (not
@@ -306,6 +310,7 @@ function PoolRow({
               {!addMember.isPending && <Plus className="h-3 w-3" />} Add
             </Button>
           </div>
+          </AdminOnly>
         </div>
       )}
     </div>

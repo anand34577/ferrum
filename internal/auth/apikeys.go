@@ -85,21 +85,8 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID string) ([]APIKey, err
 	out := []APIKey{}
 	for rows.Next() {
 		var k APIKey
-		var lastUsed, expires sql.NullString
-		var createdAt string
-		if err := rows.Scan(&k.ID, &k.Name, &k.KeyPrefix, &k.Scope, &lastUsed, &expires, &createdAt); err != nil {
+		if err := scanAPIKey(rows, &k); err != nil {
 			return nil, err
-		}
-		k.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
-		if lastUsed.Valid {
-			if t, err := time.Parse(time.RFC3339, lastUsed.String); err == nil {
-				k.LastUsedAt = &t
-			}
-		}
-		if expires.Valid {
-			if t, err := time.Parse(time.RFC3339, expires.String); err == nil {
-				k.ExpiresAt = &t
-			}
 		}
 		out = append(out, k)
 	}
@@ -108,10 +95,55 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID string) ([]APIKey, err
 
 // RevokeAPIKey revokes keyID, but only if it belongs to userID.
 func (s *Service) RevokeAPIKey(ctx context.Context, userID, keyID string) error {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE api_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
-		time.Now().UTC().Format(time.RFC3339), keyID, userID,
-	)
+	return s.revoke(ctx, `UPDATE api_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, keyID, userID)
+}
+
+// OwnedAPIKey is an APIKey together with whose it is, for administrators.
+type OwnedAPIKey struct {
+	APIKey
+	UserID   string `json:"userId"`
+	Username string `json:"username"`
+}
+
+// ListAllAPIKeys returns every non-revoked key of every account.
+func (s *Service) ListAllAPIKeys(ctx context.Context) ([]OwnedAPIKey, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT k.id, k.name, k.key_prefix, k.scope, k.last_used_at, k.expires_at, k.created_at, u.id, u.username
+		 FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.revoked_at IS NULL ORDER BY u.username, k.created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []OwnedAPIKey{}
+	for rows.Next() {
+		var k OwnedAPIKey
+		if err := scanAPIKey(rows, &k.APIKey, &k.UserID, &k.Username); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// RevokeAnyAPIKey revokes a key whoever owns it — the administrator's path.
+func (s *Service) RevokeAnyAPIKey(ctx context.Context, keyID string) error {
+	return s.revoke(ctx, `UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, keyID)
+}
+
+// RevokeAllAPIKeys revokes every key of one account and reports how many.
+func (s *Service) RevokeAllAPIKeys(ctx context.Context, userID string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+		time.Now().UTC().Format(time.RFC3339), userID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// revoke runs an UPDATE whose first placeholder is the revocation time.
+func (s *Service) revoke(ctx context.Context, query string, args ...any) error {
+	res, err := s.db.ExecContext(ctx, query, append([]any{time.Now().UTC().Format(time.RFC3339)}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -123,6 +155,30 @@ func (s *Service) RevokeAPIKey(ctx context.Context, userID, keyID string) error 
 		return ErrAPIKeyNotFound
 	}
 	return nil
+}
+
+// scanAPIKey reads the key columns every listing selects first, then extra.
+func scanAPIKey(rows *sql.Rows, k *APIKey, extra ...any) error {
+	var lastUsed, expires sql.NullString
+	var createdAt string
+	dest := append([]any{&k.ID, &k.Name, &k.KeyPrefix, &k.Scope, &lastUsed, &expires, &createdAt}, extra...)
+	if err := rows.Scan(dest...); err != nil {
+		return err
+	}
+	k.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
+	k.LastUsedAt, k.ExpiresAt = parseNullTime(lastUsed), parseNullTime(expires)
+	return nil
+}
+
+func parseNullTime(v sql.NullString) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, v.String)
+	if err != nil {
+		return nil
+	}
+	return &t
 }
 
 // AuthenticateAPIKey resolves a general-purpose (ScopeAPI) bearer token into

@@ -284,6 +284,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </div>
 
+            {user && !user.isAdmin && (
+              <Hint label="Your account can see everything here but not change it. Ask an administrator if something needs changing.">
+                <span tabIndex={0} className="hidden rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:block">
+                  View only
+                </span>
+              </Hint>
+            )}
             <NotificationBell />
             <Hint label={effectiveTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <button

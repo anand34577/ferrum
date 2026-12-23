@@ -31,12 +31,12 @@ func (s *Server) connectionCertificates(w http.ResponseWriter, r *http.Request) 
 
 	client, err := s.clientFor(r.Context(), id)
 	if err != nil {
-		writeErrorMsg(w, http.StatusBadGateway, "connection unreachable: "+err.Error())
+		s.writeError(w, http.StatusBadGateway, err)
 		return
 	}
 	resources, err := client.ClusterResources(r.Context())
 	if err != nil {
-		writeErrorMsg(w, http.StatusBadGateway, "fetching nodes failed: "+err.Error())
+		s.writeError(w, http.StatusBadGateway, err)
 		return
 	}
 

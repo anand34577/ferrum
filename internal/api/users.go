@@ -20,12 +20,13 @@ type userDTO struct {
 	Username  string   `json:"username"`
 	Email     string   `json:"email"`
 	IsAdmin   bool     `json:"isAdmin"`
+	TOTP      bool     `json:"totpEnabled"`
 	CreatedAt string   `json:"createdAt"`
 	Roles     []string `json:"roles"`
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, username, email, is_admin, created_at FROM users ORDER BY username`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, username, email, is_admin, totp_enabled, created_at FROM users ORDER BY username`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
@@ -35,13 +36,13 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	out := []userDTO{}
 	for rows.Next() {
 		var u userDTO
-		var isAdmin int
-		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &isAdmin, &u.CreatedAt); err != nil {
+		var isAdmin, totp int
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &isAdmin, &totp, &u.CreatedAt); err != nil {
 			rows.Close()
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		u.IsAdmin = isAdmin == 1
+		u.IsAdmin, u.TOTP = isAdmin == 1, totp == 1
 		out = append(out, u)
 	}
 	if err := rows.Err(); err != nil {
@@ -94,10 +95,12 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Username == "" || req.Email == "" || len(req.Password) < 8 {
-		writeErrorMsg(w, http.StatusBadRequest, "username, email, and an 8+ character password are required")
+	cleaned := setupRequest{Username: req.Username, Email: req.Email, Password: req.Password}
+	if msg := cleaned.clean(); msg != "" {
+		writeErrorMsg(w, http.StatusBadRequest, msg)
 		return
 	}
+	req.Username, req.Email = cleaned.Username, cleaned.Email
 
 	var exists int
 	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM users WHERE username = ? OR email = ?`, req.Username, req.Email).Scan(&exists); err != nil {
@@ -212,10 +215,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Email != nil {
-		if *req.Email == "" {
-			writeErrorMsg(w, http.StatusBadRequest, "email cannot be empty")
+		email, err := cleanEmail(*req.Email)
+		if err != nil {
+			writeErrorMsg(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		req.Email = &email
 		var exists int
 		if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM users WHERE email = ? AND id != ?`, *req.Email, id).Scan(&exists); err != nil {
 			s.writeError(w, http.StatusInternalServerError, err)
@@ -228,17 +233,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		set("email", *req.Email)
 	}
 	if req.Password != nil {
-		if len(*req.Password) < 8 {
-			writeErrorMsg(w, http.StatusBadRequest, "password must be at least 8 characters")
+		if err := validatePassword(*req.Password); err != nil {
+			writeErrorMsg(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(*req.Password), bcrypt.DefaultCost)
 		if err != nil {
-			s.writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		// A password reset revokes the account's existing sessions.
-		if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -265,42 +265,72 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "no fields to update")
 		return
 	}
-	if len(sets) > 0 {
-		set("updated_at", time.Now().UTC().Format(time.RFC3339))
-		query := "UPDATE users SET "
-		for i, c := range sets {
-			if i > 0 {
-				query += ", "
-			}
-			query += c
-		}
-		query += " WHERE id = ?"
-		args = append(args, id)
-		if _, err := s.db.ExecContext(r.Context(), query, args...); err != nil {
-			s.writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-	}
-
-	if req.RoleID != nil {
-		if _, err := s.db.ExecContext(r.Context(), `DELETE FROM rbac_user_roles WHERE user_id = ?`, id); err != nil {
-			s.writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		if *req.RoleID != "" {
-			if _, err := s.db.ExecContext(r.Context(),
-				`INSERT INTO rbac_user_roles (id, user_id, role_id, scope_type, created_at) VALUES (?, ?, ?, 'global', ?)`,
-				uuid.NewString(), id, *req.RoleID, time.Now().UTC().Format(time.RFC3339),
-			); err != nil {
-				s.writeError(w, http.StatusInternalServerError, err)
-				return
-			}
-		}
+	if err := s.applyUserUpdate(id, sets, args, req); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
 	}
 
 	s.audit(r, "users.update", "admin", username)
+	if req.Password != nil {
+		s.audit(r, "users.password.reset", "admin", username)
+	}
 	slog.Info("user updated", "id", id, "username", username)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// applyUserUpdate writes a validated update as one unit, so a failure halfway
+// can't leave, say, the sessions gone but the old password in place.
+func (s *Server) applyUserUpdate(id string, sets []string, args []any, req updateUserRequest) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	if len(sets) > 0 {
+		query := "UPDATE users SET " + strings.Join(append(sets, "updated_at = ?"), ", ") + " WHERE id = ?"
+		if _, err := tx.Exec(query, append(args, now, id)...); err != nil {
+			return err
+		}
+	}
+	if req.Password != nil {
+		// A reset is what an admin does about a compromised account, so it
+		// has to end every way in: sessions and API keys alike.
+		if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, now, id); err != nil {
+			return err
+		}
+	}
+	if req.RoleID != nil {
+		if _, err := tx.Exec(`DELETE FROM rbac_user_roles WHERE user_id = ?`, id); err != nil {
+			return err
+		}
+		if *req.RoleID != "" {
+			if _, err := tx.Exec(`INSERT INTO rbac_user_roles (id, user_id, role_id, scope_type, created_at) VALUES (?, ?, ?, 'global', ?)`,
+				uuid.NewString(), id, *req.RoleID, now); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// lookupUsername resolves a user id, answering 404 itself when there is none.
+func (s *Server) lookupUsername(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
+	var username string
+	err := s.db.QueryRowContext(r.Context(), `SELECT username FROM users WHERE id = ?`, id).Scan(&username)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErrorMsg(w, http.StatusNotFound, "user not found")
+		return "", false
+	}
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return "", false
+	}
+	return username, true
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -310,8 +340,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var username string
 	var isAdmin int
-	if err := s.db.QueryRowContext(r.Context(), `SELECT is_admin FROM users WHERE id = ?`, id).Scan(&isAdmin); err != nil {
+	if err := s.db.QueryRowContext(r.Context(), `SELECT username, is_admin FROM users WHERE id = ?`, id).Scan(&username, &isAdmin); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeErrorMsg(w, http.StatusNotFound, "user not found")
 			return
@@ -335,7 +366,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	s.audit(r, "users.delete", "admin", id)
+	s.audit(r, "users.delete", "admin", username)
 	slog.Warn("user deleted", "id", id)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -457,4 +488,18 @@ func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// auditStatus reports whether the log itself can be trusted: how long it
+// reaches back by policy, and how many entries failed to save since start.
+func (s *Server) auditStatus(w http.ResponseWriter, r *http.Request) {
+	row, err := s.loadSystemRow(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{
+		"writeFailures": s.auditFailures.Load(),
+		"retentionDays": int64(row.auditRetentionDays),
+	})
 }

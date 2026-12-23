@@ -13,6 +13,13 @@ export function scopedConnection(settings: Record<string, string> | undefined): 
   return settings?.connection || "all"
 }
 
+/** Drops Backup Servers from a connection list. They have no nodes, guests,
+ * HA, firewall or pools, so on pages about those they'd only add empty cards
+ * and failing requests; the Backup Server page is where they belong. */
+export function veOnly<T extends { type?: string }>(connections: T[]): T[] {
+  return connections.filter((c) => c.type !== "pbs")
+}
+
 /** Fleet rollups per connection — light, one request. */
 export function useFleetOverview() {
   return useQuery({
@@ -52,7 +59,9 @@ export function useConnections() {
 
 /** Fleet-wide totals over the per-connection rollups. */
 export function summarizeFleet(overview: FleetOverviewConn[] | undefined) {
-  const conns = overview ?? []
+  const all = overview ?? []
+  const conns = veOnly(all)
+  const backupServers = all.filter((c) => c.type === "pbs")
   const online = conns.filter((c) => c.online)
   const sum = (f: (c: FleetOverviewConn) => number) => online.reduce((s, c) => s + f(c), 0)
 
@@ -65,6 +74,7 @@ export function summarizeFleet(overview: FleetOverviewConn[] | undefined) {
 
   return {
     connections: conns,
+    backupServers,
     online,
     serversTotal: conns.length,
     serversOnline: online.length,
@@ -87,9 +97,10 @@ export function summarizeFleet(overview: FleetOverviewConn[] | undefined) {
     stoTotal,
     stoUsed,
     stoPct: stoTotal > 0 ? (stoUsed / stoTotal) * 100 : 0,
-    alertsCritical: conns.reduce((s, c) => s + c.alerts.critical, 0),
-    alertsWarning: conns.reduce((s, c) => s + c.alerts.warning, 0),
-    offline: conns.filter((c) => !c.online),
+    alertsCritical: all.reduce((s, c) => s + c.alerts.critical, 0),
+    alertsWarning: all.reduce((s, c) => s + c.alerts.warning, 0),
+    // Backup Servers included: an unreachable one is just as much news.
+    offline: all.filter((c) => !c.online),
   }
 }
 

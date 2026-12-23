@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -42,12 +43,19 @@ var retainTagPattern = regexp.MustCompile(`^retain:(\d+)d$`)
 // alerts. Both passes are read-heavy and only the retention sweep ever
 // deletes anything, and only once enforcement is turned on.
 type LifecycleEvaluator struct {
-	db    *store.DB
-	conns *connections.Resolver
+	db     *store.DB
+	conns  *connections.Resolver
+	alerts *AlertEvaluator // raises and resolves the orphan-disk alerts
 }
 
 func NewLifecycleEvaluator(db *store.DB, conns *connections.Resolver) *LifecycleEvaluator {
-	return &LifecycleEvaluator{db: db, conns: conns}
+	return &LifecycleEvaluator{db: db, conns: conns, alerts: NewAlertEvaluator(db, conns)}
+}
+
+// SetAlerts makes the sweep raise its alerts through the running alert
+// evaluator, so they reach the same event stream and webhooks as the rest.
+func (e *LifecycleEvaluator) SetAlerts(a *AlertEvaluator) {
+	e.alerts = a
 }
 
 // Run blocks, evaluating both policies every interval until ctx is canceled.
@@ -92,11 +100,7 @@ func (e *LifecycleEvaluator) evaluateOnce(ctx context.Context) {
 		return
 	}
 
-	// The orphan-disk check accumulates seen resource ids across every
-	// connection so the reconciliation pass (resolving alerts for volumes
-	// that are no longer orphaned) can run once at the end.
-	seen := map[string]bool{}
-	var seenMu sync.Mutex
+	e.ensureOrphanDiskRule(ctx)
 
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, lifecycleFanoutLimit)
@@ -129,39 +133,58 @@ func (e *LifecycleEvaluator) evaluateOnce(ctx context.Context) {
 
 			e.sweepRetention(ctx, client, conn, resources, settings)
 
-			found := e.checkOrphanDisks(ctx, client, conn, resources)
-			seenMu.Lock()
-			for id := range found {
-				seen[id] = true
-			}
-			seenMu.Unlock()
+			e.checkOrphanDisks(ctx, client, conn, resources)
 		}(conn)
 	}
 	wg.Wait()
 
-	e.reconcileOrphanDisks(ctx, seen)
 	e.pruneActivityLogs(ctx)
 }
 
-// retainedActivityRows caps how many rows each append-only activity table
-// keeps — this sweep runs hourly and is the one periodic job positioned to
-// bound audit_log, ai_tool_calls, and lifecycle_actions, which would
-// otherwise grow without limit.
-const retainedActivityRows = 10000
+const (
+	// retainedActivityRows caps the append-only tables whose rows only have
+	// short-term interest.
+	retainedActivityRows = 10000
+	// Failed sign-ins are the one kind of audit entry anybody can create
+	// without an account, so they get their own small allowance. Counted
+	// together with the rest, an outsider could push an administrator's
+	// actions out of the log just by guessing passwords.
+	retainedFailedLogins = 5000
+	// maxAuditRows is a disk-space backstop far above what administrators
+	// produce, not a policy; the policy is the configured number of days.
+	maxAuditRows = 500000
 
-// pruneActivityLogs deletes everything but the newest retainedActivityRows
-// rows from the append-only activity tables — the same pattern
-// notify.WebhookDispatcher.pruneDeliveries uses. Best-effort: a failure is
-// logged, never fails the sweep.
+	defaultAuditRetentionDays = 365
+)
+
+const failedLoginActions = `('auth.login.failed', 'auth.login.totp_failed')`
+
+// pruneActivityLogs bounds the append-only activity tables. Best-effort: a
+// failure is logged, never fails the sweep.
 func (e *LifecycleEvaluator) pruneActivityLogs(ctx context.Context) {
-	for _, table := range []string{"audit_log", "ai_tool_calls", "lifecycle_actions"} {
-		// Table names come from the fixed list above, never user input.
-		if _, err := e.db.ExecContext(ctx, fmt.Sprintf(
-			`DELETE FROM %s WHERE id NOT IN (SELECT id FROM %s ORDER BY created_at DESC LIMIT ?)`, table, table,
-		), retainedActivityRows); err != nil {
-			slog.Error("lifecycle evaluator: pruning activity log failed", "table", table, "error", err)
+	exec := func(what, query string, args ...any) {
+		if _, err := e.db.ExecContext(ctx, query, args...); err != nil {
+			slog.Error("lifecycle evaluator: pruning activity log failed", "table", what, "error", err)
 		}
 	}
+	for _, table := range []string{"ai_tool_calls", "lifecycle_actions"} {
+		// Table names come from the fixed list above, never user input.
+		exec(table, fmt.Sprintf(
+			`DELETE FROM %s WHERE id NOT IN (SELECT id FROM %s ORDER BY created_at DESC LIMIT ?)`, table, table,
+		), retainedActivityRows)
+	}
+
+	days := defaultAuditRetentionDays
+	if err := e.db.QueryRowContext(ctx, `SELECT audit_retention_days FROM system_settings WHERE id = 1`).Scan(&days); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		slog.Error("lifecycle evaluator: loading audit retention failed, keeping everything", "error", err)
+		return
+	}
+	cutoff := time.Now().AddDate(0, 0, -days).UTC().Format(time.RFC3339)
+	exec("audit_log", `DELETE FROM audit_log WHERE created_at < ?`, cutoff)
+	exec("audit_log", `DELETE FROM audit_log WHERE action IN `+failedLoginActions+` AND id NOT IN (
+		SELECT id FROM audit_log WHERE action IN `+failedLoginActions+` ORDER BY created_at DESC LIMIT ?)`, retainedFailedLogins)
+	exec("audit_log", `DELETE FROM audit_log WHERE id IN (
+		SELECT id FROM audit_log ORDER BY created_at DESC LIMIT 1000000 OFFSET ?)`, maxAuditRows)
 }
 
 // --- Snapshot retention sweep ---
@@ -181,6 +204,9 @@ func tagRetentionDays(tags string) (int, bool) {
 }
 
 func (e *LifecycleEvaluator) sweepRetention(ctx context.Context, client *pve.Client, conn connections.Info, resources []pve.ClusterResource, settings lifecycleSettings) {
+	started := nowRFC3339()
+	previewed := map[string]bool{} // dry-run rows confirmed by this sweep
+	complete := true
 	for _, res := range resources {
 		if res.Type != "qemu" && res.Type != "lxc" {
 			continue
@@ -200,11 +226,46 @@ func (e *LifecycleEvaluator) sweepRetention(ctx context.Context, client *pve.Cli
 		snaps, err := client.ListSnapshots(ctx, res.Type, res.Node, res.VMID)
 		if err != nil {
 			slog.Warn("lifecycle evaluator: listing snapshots failed", "connectionId", conn.ID, "node", res.Node, "vmid", res.VMID, "error", err)
+			complete = false
 			continue
 		}
 
 		for _, snap := range snapshotsToRetire(snaps, days, time.Now()) {
-			e.retireSnapshot(ctx, client, conn, res, snap, days, settings.enforce)
+			if ctx.Err() != nil {
+				return
+			}
+			if id := e.retireSnapshot(ctx, client, conn, res, snap, days, settings.enforce); id != "" {
+				previewed[id] = true
+			}
+		}
+	}
+	if complete {
+		e.dropStalePreviews(ctx, conn.ID, started, previewed)
+	}
+}
+
+// dropStalePreviews removes dry-run entries this sweep did not repeat: the
+// snapshot is gone, was given a longer retention, or was really deleted.
+// What remains is what enforcement would do now. Entries for deletions that
+// were carried out are history and are never touched here.
+func (e *LifecycleEvaluator) dropStalePreviews(ctx context.Context, connID, started string, keep map[string]bool) {
+	rows, err := e.db.QueryContext(ctx, `SELECT id FROM lifecycle_actions WHERE connection_id = ? AND dry_run = 1 AND created_at <= ?`, connID, started)
+	if err != nil {
+		slog.Error("lifecycle evaluator: listing previous previews failed", "error", err)
+		return
+	}
+	var stale []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil && !keep[id] {
+			stale = append(stale, id)
+		}
+	}
+	rows.Close() // sqlite has a single connection: release it before deleting
+	for _, id := range stale {
+		if _, err := e.db.ExecContext(ctx, `DELETE FROM lifecycle_actions WHERE id = ?`, id); err != nil {
+			slog.Error("lifecycle evaluator: removing a previous preview failed", "error", err)
+			return
 		}
 	}
 }
@@ -232,50 +293,137 @@ func snapshotsToRetire(snaps []pve.Snapshot, retentionDays int, now time.Time) [
 	return out
 }
 
-func (e *LifecycleEvaluator) retireSnapshot(ctx context.Context, client *pve.Client, conn connections.Info, res pve.ClusterResource, snap pve.Snapshot, retentionDays int, enforce bool) {
+// snapshotDeleteTimeout bounds the wait for one deletion. Merging a large
+// snapshot back can take many minutes; past this the outcome is recorded as
+// unknown and the next sweep looks again.
+const snapshotDeleteTimeout = 15 * time.Minute
+
+// taskPollInterval is how often a running deletion is checked. A variable
+// so tests don't have to wait for it.
+var taskPollInterval = 2 * time.Second
+
+// retireSnapshot deletes one snapshot past its retention, or in dry-run mode
+// notes that it would. It returns the id of the dry-run entry, if any.
+func (e *LifecycleEvaluator) retireSnapshot(ctx context.Context, client *pve.Client, conn connections.Info, res pve.ClusterResource, snap pve.Snapshot, retentionDays int, enforce bool) string {
 	name := res.Name
 	if name == "" {
 		name = fmt.Sprintf("%s/%d", res.Type, res.VMID)
 	}
 	age := time.Since(time.Unix(snap.SnapTime, 0)).Round(time.Hour)
-	detail := fmt.Sprintf("snapshot %q is %s old, past the %dd retention window", snap.Name, age, retentionDays)
-
-	status := "ok"
-	var actionErr *string
-	if enforce {
-		if _, err := client.DeleteSnapshot(ctx, res.Type, res.Node, res.VMID, snap.Name); err != nil {
-			status = "error"
-			msg := err.Error()
-			actionErr = &msg
-			slog.Error("lifecycle evaluator: deleting snapshot failed", "connectionId", conn.ID, "node", res.Node, "vmid", res.VMID, "snapshot", snap.Name, "error", err)
-		} else {
-			slog.Info("lifecycle evaluator: snapshot deleted (retention)", "connectionId", conn.ID, "node", res.Node, "vmid", res.VMID, "snapshot", snap.Name, "age", age)
-		}
+	act := lifecycleAction{
+		conn: conn, res: res, guestName: name, action: "snapshot.delete", subject: snap.Name, status: "ok",
+		detail: fmt.Sprintf("snapshot %q is %d day(s) old, past the %d-day retention window", snap.Name, int(age.Hours()/24), retentionDays),
+	}
+	if !enforce {
+		return e.logPreview(ctx, act)
 	}
 
-	e.logAction(ctx, conn, res.Type, res.Node, res.VMID, name, "snapshot.delete", detail, !enforce, status, actionErr)
+	log := slog.With("connectionId", conn.ID, "node", res.Node, "vmid", res.VMID, "snapshot", snap.Name)
+	upid, err := client.DeleteSnapshot(ctx, res.Type, res.Node, res.VMID, snap.Name)
+	if err == nil {
+		// PVE only queued the work so far. Waiting for the verdict also
+		// keeps deletions on one guest from colliding on its lock.
+		err = waitForTask(ctx, client, res.Node, upid, snapshotDeleteTimeout)
+	}
+	switch {
+	case errors.Is(err, errTaskUnfinished):
+		act.status, act.err = "pending", err.Error()
+		log.Warn("lifecycle evaluator: snapshot deletion still running", "upid", upid)
+	case err != nil:
+		act.status, act.err = "error", err.Error()
+		log.Error("lifecycle evaluator: deleting snapshot failed", "error", err)
+	default:
+		log.Info("lifecycle evaluator: snapshot deleted (retention)", "age", age)
+	}
+	e.logAction(ctx, act)
+	return ""
 }
 
-func (e *LifecycleEvaluator) logAction(ctx context.Context, conn connections.Info, guestType, node string, vmid int, guestName, action, detail string, dryRun bool, status string, actionErr *string) {
-	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := e.db.ExecContext(ctx, `
-		INSERT INTO lifecycle_actions (id, connection_id, connection_name, guest_type, node, vmid, guest_name, action, detail, dry_run, status, error, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		uuid.NewString(), conn.ID, conn.Name, guestType, node, vmid, guestName, action, detail, boolToInt(dryRun), status, actionErr, now,
+var errTaskUnfinished = errors.New("Proxmox was still working on this when Ferrum stopped waiting; the next sweep will check again")
+
+// waitForTask blocks until a PVE task finishes and returns its failure, if
+// any. One failed status read doesn't mean the task failed, so those are
+// retried until the deadline.
+func waitForTask(ctx context.Context, client *pve.Client, node, upid string, limit time.Duration) error {
+	if upid == "" {
+		return nil // answered synchronously
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	ticker := time.NewTicker(taskPollInterval)
+	defer ticker.Stop()
+	for {
+		if task, err := client.TaskStatus(ctx, node, upid); err == nil && task.Status != "running" {
+			if backupOK(task.Status) {
+				return nil
+			}
+			return fmt.Errorf("the Proxmox task failed: %s", task.Status)
+		}
+		select {
+		case <-ctx.Done():
+			return errTaskUnfinished
+		case <-ticker.C:
+		}
+	}
+}
+
+// lifecycleAction is one row of lifecycle_actions.
+type lifecycleAction struct {
+	conn                    connections.Info
+	res                     pve.ClusterResource
+	guestName               string
+	action, subject, detail string
+	dryRun                  bool
+	status, err             string
+}
+
+// logPreview records what enforcement would do, once per snapshot: a sweep
+// that finds the same one again refreshes its entry.
+func (e *LifecycleEvaluator) logPreview(ctx context.Context, a lifecycleAction) string {
+	a.dryRun = true
+	var id string
+	err := e.db.QueryRowContext(ctx, `
+		SELECT id FROM lifecycle_actions
+		WHERE dry_run = 1 AND connection_id = ? AND guest_type = ? AND vmid = ? AND action = ? AND subject = ?`,
+		a.conn.ID, a.res.Type, a.res.VMID, a.action, a.subject).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e.logAction(ctx, a)
+	}
+	if err == nil {
+		_, err = e.db.ExecContext(ctx, `UPDATE lifecycle_actions SET detail = ?, node = ?, guest_name = ?, connection_name = ? WHERE id = ?`,
+			a.detail, a.res.Node, a.guestName, a.conn.Name, id)
+	}
+	if err != nil {
+		slog.Error("lifecycle evaluator: refreshing a preview failed", "error", err)
+	}
+	return id
+}
+
+func (e *LifecycleEvaluator) logAction(ctx context.Context, a lifecycleAction) string {
+	id := uuid.NewString()
+	// A sweep cut short by shutdown must still record what it already did.
+	if _, err := e.db.ExecContext(context.WithoutCancel(ctx), `
+		INSERT INTO lifecycle_actions (id, connection_id, connection_name, guest_type, node, vmid, guest_name, action, subject, detail, dry_run, status, error, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, a.conn.ID, a.conn.Name, a.res.Type, a.res.Node, a.res.VMID, a.guestName, a.action, a.subject, a.detail, boolToInt(a.dryRun), a.status, nullableString(a.err), nowRFC3339(),
 	); err != nil {
 		slog.Error("lifecycle evaluator: recording action failed", "error", err)
 	}
+	return id
 }
 
 // --- Orphaned disk detection ---
 
 // checkOrphanDisks compares every storage's content listing against every
-// guest's attached disks on this connection and upserts an alert_instances
-// row (against the shared orphanDiskRuleID rule) for each volume that isn't
-// referenced by any guest config. Returns the set of resource ids it saw
-// this pass, for the caller's reconciliation step.
-func (e *LifecycleEvaluator) checkOrphanDisks(ctx context.Context, client *pve.Client, conn connections.Info, resources []pve.ClusterResource) map[string]bool {
+// guest's volumes on this connection and raises an alert for each volume no
+// guest refers to.
+//
+// People delete disks because of this alert, so a false one is worse than
+// none: if any guest's config can't be read, nothing on this connection is
+// judged at all this time round, in either direction.
+func (e *LifecycleEvaluator) checkOrphanDisks(ctx context.Context, client *pve.Client, conn connections.Info, resources []pve.ClusterResource) {
 	referenced := map[string]bool{}
+	guests := map[int]pve.ClusterResource{}
 	type storageRef struct{ node, storage string }
 	var storages []storageRef
 	seenStorage := map[string]bool{}
@@ -283,16 +431,14 @@ func (e *LifecycleEvaluator) checkOrphanDisks(ctx context.Context, client *pve.C
 	for _, res := range resources {
 		switch res.Type {
 		case "qemu", "lxc":
+			guests[res.VMID] = res
 			cfg, err := client.GuestConfig(ctx, res.Type, res.Node, res.VMID)
 			if err != nil {
-				slog.Warn("lifecycle evaluator: fetching guest config failed, skipping for orphan check", "connectionId", conn.ID, "node", res.Node, "vmid", res.VMID, "error", err)
-				continue
+				slog.Warn("lifecycle evaluator: a guest's config can't be read, skipping the orphan-disk check for this connection", "connectionId", conn.ID, "node", res.Node, "vmid", res.VMID, "error", err)
+				return
 			}
-			for _, d := range cfg.Disks {
-				volID, _, _ := strings.Cut(d.Value, ",")
-				if strings.Contains(volID, ":") {
-					referenced[volID] = true
-				}
+			for _, volID := range cfg.Volumes() {
+				referenced[volID] = true
 			}
 		case "storage":
 			key := res.Node + "|" + res.Storage
@@ -303,20 +449,79 @@ func (e *LifecycleEvaluator) checkOrphanDisks(ctx context.Context, client *pve.C
 		}
 	}
 
-	seen := map[string]bool{}
+	candidates := map[string]pve.StorageContentItem{}
+	unread := map[string]bool{} // storages at least one node couldn't list
 	for _, st := range storages {
 		items, err := client.StorageContent(ctx, st.node, st.storage)
 		if err != nil {
+			unread[st.storage] = true
 			slog.Warn("lifecycle evaluator: listing storage content failed", "connectionId", conn.ID, "node", st.node, "storage", st.storage, "error", err)
 			continue
 		}
 		for _, item := range orphanedVolumes(referenced, items) {
-			resourceID := conn.ID + "|" + item.VolID
-			seen[resourceID] = true
-			e.upsertOrphanAlert(ctx, conn, resourceID, item.VolID, item.Size)
+			candidates[item.VolID] = item
 		}
 	}
-	return seen
+
+	// What's left may still be held by a snapshot of the guest it is named
+	// after. Checked only for those guests: it costs a call per snapshot.
+	checked := map[int]bool{}
+	for _, item := range candidates {
+		guest, exists := guests[item.VMID]
+		if !exists || checked[item.VMID] {
+			continue
+		}
+		checked[item.VMID] = true
+		held, err := snapshotVolumes(ctx, client, guest)
+		if err != nil {
+			slog.Warn("lifecycle evaluator: a guest's snapshots can't be read, skipping the orphan-disk check for this connection", "connectionId", conn.ID, "node", guest.Node, "vmid", guest.VMID, "error", err)
+			return
+		}
+		for _, volID := range held {
+			referenced[volID] = true
+		}
+	}
+
+	prefix := conn.ID + "|"
+	seen := map[string]bool{}
+	for volID, item := range candidates {
+		if referenced[volID] {
+			continue
+		}
+		seen[prefix+volID] = true
+		e.alerts.raiseAlert(ctx, alertInput{
+			RuleID: orphanDiskRuleID, Metric: "storage_orphan_disk", Conn: conn,
+			ResourceID: prefix + volID, ResourceName: volID, Value: float64(item.Size), Severity: "warning",
+			Message: fmt.Sprintf("Volume %s on %s isn't used by any guest there. Check before deleting it: another cluster may share this storage.", volID, conn.Name),
+			NoEmail: true,
+		})
+	}
+	// Reattached or deleted since. A storage that couldn't be listed proves
+	// neither.
+	e.alerts.resolveOthers(ctx, orphanDiskRuleID, prefix, func(resourceID string) bool {
+		storage, _, _ := strings.Cut(strings.TrimPrefix(resourceID, prefix), ":")
+		return seen[resourceID] || unread[storage]
+	})
+}
+
+// snapshotVolumes lists the volumes a guest's snapshots refer to.
+func snapshotVolumes(ctx context.Context, client *pve.Client, guest pve.ClusterResource) ([]string, error) {
+	snaps, err := client.ListSnapshots(ctx, guest.Type, guest.Node, guest.VMID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, snap := range snaps {
+		if snap.Name == "current" {
+			continue
+		}
+		cfg, err := client.SnapshotConfig(ctx, guest.Type, guest.Node, guest.VMID, snap.Name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cfg.Volumes()...)
+	}
+	return out, nil
 }
 
 // orphanedVolumes is the pure comparison behind the orphan-disk check: which
@@ -346,59 +551,6 @@ func (e *LifecycleEvaluator) ensureOrphanDiskRule(ctx context.Context) {
 		ON CONFLICT (id) DO NOTHING`, orphanDiskRuleID, now)
 	if err != nil {
 		slog.Error("lifecycle evaluator: ensuring orphan-disk alert rule failed", "error", err)
-	}
-}
-
-func (e *LifecycleEvaluator) upsertOrphanAlert(ctx context.Context, conn connections.Info, resourceID, volID string, size int64) {
-	e.ensureOrphanDiskRule(ctx)
-	now := time.Now().UTC().Format(time.RFC3339)
-	_, err := e.db.ExecContext(ctx, `
-		INSERT INTO alert_instances (id, rule_id, connection_id, connection_name, resource_id, resource_name, metric, value, threshold, severity, status, triggered_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 'storage_orphan_disk', ?, 0, 'warning', 'active', ?, ?)
-		ON CONFLICT (rule_id, resource_id) DO UPDATE SET
-			value = excluded.value,
-			updated_at = excluded.updated_at,
-			status = CASE WHEN alert_instances.status = 'silenced' THEN 'silenced' ELSE 'active' END`,
-		uuid.NewString(), orphanDiskRuleID, conn.ID, conn.Name, resourceID, volID, float64(size), now, now,
-	)
-	if err != nil {
-		slog.Error("lifecycle evaluator: persisting orphan-disk alert failed", "error", err)
-	}
-}
-
-// reconcileOrphanDisks resolves previously-flagged orphan-disk alerts whose
-// volume either got referenced by a guest again or was deleted — without
-// this, a false positive (or a fixed one) would stay active forever.
-func (e *LifecycleEvaluator) reconcileOrphanDisks(ctx context.Context, seen map[string]bool) {
-	rows, err := e.db.QueryContext(ctx,
-		`SELECT id, resource_id FROM alert_instances WHERE rule_id = ? AND status IN ('active', 'silenced')`, orphanDiskRuleID)
-	if err != nil {
-		slog.Error("lifecycle evaluator: listing active orphan-disk alerts failed", "error", err)
-		return
-	}
-	type instance struct{ id, resourceID string }
-	var stale []instance
-	for rows.Next() {
-		var inst instance
-		if err := rows.Scan(&inst.id, &inst.resourceID); err != nil {
-			rows.Close()
-			slog.Error("lifecycle evaluator: scanning orphan-disk alerts failed", "error", err)
-			return
-		}
-		stale = append(stale, inst)
-	}
-	rows.Close()
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	for _, inst := range stale {
-		if seen[inst.resourceID] {
-			continue
-		}
-		if _, err := e.db.ExecContext(ctx, `
-			UPDATE alert_instances SET status = 'resolved', resolved_at = ?, updated_at = ?
-			WHERE id = ? AND status IN ('active', 'silenced')`, now, now, inst.id); err != nil {
-			slog.Error("lifecycle evaluator: resolving orphan-disk alert failed", "error", err)
-		}
 	}
 }
 

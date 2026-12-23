@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"strconv"
 	"strings"
 	"testing"
@@ -179,5 +181,28 @@ func TestSendPlainAuthenticatesOverUnencryptedConnection(t *testing.T) {
 	}
 	if len(srv.gotTo) != 1 || !strings.Contains(srv.gotTo[0], "ops@example.com") {
 		t.Errorf("RCPT TO = %v, missing recipient", srv.gotTo)
+	}
+}
+
+func TestBuildMessageHeadersCannotBeInjected(t *testing.T) {
+	msg := string(buildMessage("ferrum@example.com", []string{"a@example.com"}, "web\r\nBcc: victim@example.com\nX: y", "Zürich läuft"))
+	parsed, err := mail.ReadMessage(strings.NewReader(msg))
+	if err != nil {
+		t.Fatalf("not a valid message: %v\n%s", err, msg)
+	}
+	for _, name := range []string{"Bcc", "X"} {
+		if v := parsed.Header.Get(name); v != "" {
+			t.Errorf("header %s = %q was injected", name, v)
+		}
+	}
+	for _, name := range []string{"Date", "Message-ID", "Subject"} {
+		if parsed.Header.Get(name) == "" {
+			t.Errorf("no %s header", name)
+		}
+	}
+	msg = string(buildMessage("ferrum@example.com", []string{"a@example.com"}, "Zürich läuft", "Zürich"))
+	parsed, _ = mail.ReadMessage(strings.NewReader(msg))
+	if got, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject")); err != nil || got != "Zürich läuft" {
+		t.Errorf("subject decoded to %q (%v)", got, err)
 	}
 }

@@ -31,7 +31,7 @@ export function DonutChart({ data, height = 180, centerLabel, centerValue, forma
     // Storage page). Callers size it via a fixed-width wrapper if needed.
     <div className="relative w-full" style={{ height }} role="img" aria-label={summary}>
       <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
+        <PieChart accessibilityLayer={false}>
           <Pie
             data={data}
             dataKey="value"

@@ -34,6 +34,11 @@ const (
 	loginWindow        = 15 * time.Minute
 	loginSweepInterval = 5 * time.Minute
 
+	// loginMaxFailuresPerIP bounds wrong guesses from one address across all
+	// usernames. Well above the per-account limit, since an office (or a
+	// proxy Ferrum wasn't told about) can share one address.
+	loginMaxFailuresPerIP = 50
+
 	// aiChatMaxPerMinute bounds how many /ai/chat completions one user can
 	// start per minute — the endpoint proxies to a paid/rate-limited LLM
 	// provider, so an unbounded caller (buggy client, or a compromised

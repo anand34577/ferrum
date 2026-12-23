@@ -4,16 +4,15 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"ferrum/internal/config"
 	"ferrum/internal/secrets"
 	"ferrum/internal/store"
+	"ferrum/internal/store/storetest"
 )
 
 // newTestResolver opens a real SQLite database in a temp dir (migrations run
@@ -21,12 +20,7 @@ import (
 // test secret.
 func newTestResolver(t *testing.T) (*store.DB, *secrets.Box, *Resolver) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
-	db, err := store.Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	box, err := secrets.New("test-app-secret-for-connections")
 	if err != nil {
 		t.Fatalf("secrets.New: %v", err)

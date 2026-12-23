@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { api } from "@/lib/api"
 
 /**
@@ -79,11 +79,13 @@ export function useEventStream(options: UseEventStreamOptions = {}): UseEventStr
   // function on every render would be wasteful and would fight the backoff
   // timer.
   const onEventRef = useRef(onEvent)
-  onEventRef.current = onEvent
   const typesRef = useRef(types)
-  typesRef.current = types
   const onStatusChangeRef = useRef(onStatusChange)
-  onStatusChangeRef.current = onStatusChange
+  useLayoutEffect(() => {
+    onEventRef.current = onEvent
+    typesRef.current = types
+    onStatusChangeRef.current = onStatusChange
+  })
 
   const updateStatus = (next: EventStreamStatus) => {
     setStatus(next)
@@ -92,7 +94,7 @@ export function useEventStream(options: UseEventStreamOptions = {}): UseEventStr
 
   useEffect(() => {
     if (!enabled) {
-      updateStatus("closed")
+      onStatusChangeRef.current?.("closed") // the returned status is derived below
       return
     }
 
@@ -170,7 +172,7 @@ export function useEventStream(options: UseEventStreamOptions = {}): UseEventStr
   }, [enabled, maxBuffered])
 
   return {
-    status,
+    status: enabled ? status : "closed",
     events,
     clear: () => setEvents([]),
   }

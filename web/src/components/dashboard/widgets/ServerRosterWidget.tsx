@@ -36,7 +36,7 @@ export function ServerRosterWidget({ settings: _settings }: { settings: WidgetSe
             </span>
             <span className="flex shrink-0 items-center gap-2.5 text-[var(--text-muted)]">
               {!online ? (
-                <span className="text-[var(--status-error)]">{ov?.error ?? "unreachable"}</span>
+                <span className="text-[var(--status-error)]" data-tip={ov?.error}>{ov?.slow ? "no answer yet" : "unreachable"}</span>
               ) : c.type === "pbs" ? (
                 <span>{ov?.latencyMs !== undefined ? `${ov.latencyMs} ms` : "online"}</span>
               ) : (

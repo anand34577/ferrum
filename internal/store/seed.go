@@ -54,15 +54,16 @@ type alertRuleSeed struct {
 	Metric    string
 	Threshold float64
 	Severity  string
+	Minutes   int // how long the condition must hold first
 }
 
 var defaultAlertRules = []alertRuleSeed{
-	{"Node CPU critical", "node_cpu", 90, "critical"},
-	{"Node memory high", "node_mem", 90, "warning"},
-	{"Node disk high", "node_disk", 90, "warning"},
-	{"Guest CPU critical", "guest_cpu", 95, "critical"},
-	{"Guest memory high", "guest_mem", 90, "warning"},
-	{"Storage pool nearly full", "storage_usage", 90, "warning"},
+	{"Node CPU critical", "node_cpu", 90, "critical", 5},
+	{"Node memory high", "node_mem", 90, "warning", 5},
+	{"Node disk high", "node_disk", 90, "warning", 0},
+	{"Guest CPU critical", "guest_cpu", 95, "critical", 5},
+	{"Guest memory high", "guest_mem", 90, "warning", 5},
+	{"Storage pool nearly full", "storage_usage", 90, "warning", 0},
 }
 
 // seedIfEmpty populates the built-in RBAC catalog and default roles on a fresh
@@ -139,8 +140,8 @@ func seedIfEmpty(db *DB) (bool, error) {
 
 	for _, rule := range defaultAlertRules {
 		if _, err := tx.Exec(
-			`INSERT INTO alert_rules (id, name, metric, threshold, severity, enabled, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)`,
-			uuid.NewString(), rule.Name, rule.Metric, rule.Threshold, rule.Severity, now,
+			`INSERT INTO alert_rules (id, name, metric, threshold, severity, duration_minutes, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+			uuid.NewString(), rule.Name, rule.Metric, rule.Threshold, rule.Severity, rule.Minutes, now,
 		); err != nil {
 			return false, err
 		}

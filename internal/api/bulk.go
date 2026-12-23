@@ -106,6 +106,9 @@ func (s *Server) bulkGuestAction(w http.ResponseWriter, r *http.Request) {
 		}(i, t)
 	}
 	wg.Wait()
+	for _, t := range req.Targets {
+		s.fleet.invalidate(t.ConnID)
+	}
 
 	writeJSON(w, http.StatusOK, out)
 }
@@ -129,7 +132,7 @@ func (s *Server) runBulkAction(r *http.Request, t bulkTarget, req bulkActionRequ
 
 	client, err := s.clientFor(r.Context(), t.ConnID)
 	if err != nil {
-		res.Error = err.Error()
+		res.Error = upstreamMessage(err)
 		return res
 	}
 
@@ -151,7 +154,7 @@ func (s *Server) runBulkAction(r *http.Request, t bulkTarget, req bulkActionRequ
 		auditAction = "vm.tags.update"
 	}
 	if err != nil {
-		res.Error = err.Error()
+		res.Error = upstreamMessage(err)
 		return res
 	}
 	res.Success = true

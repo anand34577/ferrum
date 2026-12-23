@@ -41,6 +41,7 @@ import {
   type Snapshot,
   type StorageContentItem,
 } from "@/lib/api"
+import { useIsAdmin } from "@/lib/auth"
 import { buildConsoleUrl, buildShellUrl, openConsolePopup } from "@/lib/console"
 import { FORMATTERS, GUEST_SERIES, buildRRDRows, type ChartRow, type SeriesSpec } from "@/lib/metrics"
 import { useLiveRates } from "@/lib/useLiveRates"
@@ -56,6 +57,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
   const open = !!guest
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const isAdmin = useIsAdmin()
   const base = guest ? `/connections/${connId}/guests/${guest.type}/${guest.node}/${guest.vmid}` : ""
   // guest.id ("qemu/100") repeats across connections — per-guest state keys on both.
   const guestKey = guest ? `${connId}/${guest.id}` : undefined
@@ -428,8 +430,9 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
   })
 
   const [cloneNewId, setCloneNewId] = useState("")
+  const [cloneName, setCloneName] = useState("")
   const cloneGuest = useMutation({
-    mutationFn: () => api.post(`${base}/clone`, { newId: Number(cloneNewId), full: true }),
+    mutationFn: () => api.post(`${base}/clone`, { newId: Number(cloneNewId), name: cloneName.trim() || undefined, full: true }),
     onSuccess: () => {
       toast.success("Clone started")
       handleOpenChange(false)
@@ -530,6 +533,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
     setMoveDeleteSource(false)
     setSnapName("")
     setCloneNewId("")
+    setCloneName("")
     setMigrateTarget("")
     setEditingConfig(false)
     setEditingKey(null)
@@ -601,8 +605,8 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
             <TabsTrigger value="metrics">Metrics</TabsTrigger>
             <TabsTrigger value="snapshots">Snapshots</TabsTrigger>
             <TabsTrigger value="backups">Backups</TabsTrigger>
-            {guest.type === "qemu" && <TabsTrigger value="agent">Agent</TabsTrigger>}
-            <TabsTrigger value="actions">Actions</TabsTrigger>
+            {isAdmin && guest.type === "qemu" && <TabsTrigger value="agent">Agent</TabsTrigger>}
+            {isAdmin && <TabsTrigger value="actions">Actions</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="config" className="space-y-3">
@@ -675,7 +679,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
                     </div>
                   )}
                 </dl>
-                <Button size="sm" variant="secondary" onClick={() => setEditingConfig(true)}>
+                <Button adminOnly size="sm" variant="secondary" onClick={() => setEditingConfig(true)}>
                   <Pencil className="h-3.5 w-3.5" /> Edit
                 </Button>
               </>
@@ -713,13 +717,15 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
                     <div key={n.key} className="group flex items-start gap-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm">
                       <span className="w-16 shrink-0 font-mono text-xs text-[var(--text-muted)]">{n.key}</span>
                       <span className="min-w-0 flex-1 break-all font-mono text-xs">{n.value}</span>
-                      <button
-                        className="shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity hover:text-[var(--text)] group-hover:opacity-100"
-                        aria-label={`Edit ${n.key}`}
-                        onClick={() => setEditingKey(n.key)}
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          className="-my-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+                          aria-label={`Edit ${n.key}`}
+                          onClick={() => setEditingKey(n.key)}
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
                   ),
                 )}
@@ -727,7 +733,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
               </div>
             </div>
 
-            {guest.type === "lxc" && (
+            {isAdmin && guest.type === "lxc" && (
               <div>
                 <p className="mb-1.5 text-xs font-medium text-[var(--text-muted)]">DNS</p>
                 <div className="flex flex-wrap items-end gap-2">
@@ -874,7 +880,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
                 <Switch checked={metricPeaks} onCheckedChange={setMetricPeaks} aria-label="Show peak envelope" />
               </label>
               <Select value={metricTimeframe} onValueChange={setMetricTimeframe}>
-                <SelectTrigger className="w-32">
+                <SelectTrigger className="w-32" aria-label="Time range">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -906,12 +912,12 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
           </TabsContent>
 
           <TabsContent value="snapshots" className="space-y-3">
-            <div className="flex gap-2">
-              <Input placeholder="snapshot name" value={snapName} onChange={(e) => setSnapName(e.target.value)} />
+            {isAdmin && <div className="flex gap-2">
+              <Input aria-label="Snapshot name" placeholder="snapshot name" value={snapName} onChange={(e) => setSnapName(e.target.value)} />
               <Button size="sm" loading={createSnap.isPending} disabled={!snapName} onClick={() => createSnap.mutate()}>
                 {!createSnap.isPending && <Camera className="h-3.5 w-3.5" />} Create
               </Button>
-            </div>
+            </div>}
             {snapshotsQuery.isError && <ErrorState title="Couldn't load snapshots for this guest" onRetry={snapshotsQuery.refetch} />}
             {/* Scoped scroll instead of growing the whole dialog past the tab
                 bar — a guest with a long snapshot history stays inside this tab. */}
@@ -923,10 +929,10 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
                     {snap.description && <p className="break-words text-xs text-[var(--text-muted)]">{snap.description}</p>}
                   </div>
                   <div className="flex shrink-0 gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => rollbackSnapshot(snap.name)}>
+                    <Button adminOnly size="sm" variant="ghost" onClick={() => rollbackSnapshot(snap.name)}>
                       Rollback
                     </Button>
-                    <Button
+                    <Button adminOnly
                       size="icon"
                       variant="ghost-danger"
                       aria-label={`Delete snapshot ${snap.name}`}
@@ -971,7 +977,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {b.protected ? <Badge variant="ok">Protected</Badge> : null}
-                      <Button
+                      <Button adminOnly
                         size="sm"
                         variant="ghost"
                         loading={setBackupProtected.isPending}
@@ -1014,7 +1020,7 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
             )}
           </TabsContent>
 
-          {guest.type === "qemu" && (
+          {isAdmin && guest.type === "qemu" && (
             <TabsContent value="agent" className="space-y-4">
               {guest.status !== "running" ? (
                 <p className="text-sm text-[var(--text-muted)]">Start this VM to use the guest agent.</p>
@@ -1110,7 +1116,8 @@ export function GuestDetailDialog({ connId, guest, onOpenChange }: GuestDetailDi
             <div className="space-y-1.5">
               <Label>Clone to new VMID</Label>
               <div className="flex gap-2">
-                <Input placeholder="e.g. 105" value={cloneNewId} onChange={(e) => setCloneNewId(e.target.value)} />
+                <Input type="number" min={100} placeholder="e.g. 105" className="w-28 shrink-0" value={cloneNewId} onChange={(e) => setCloneNewId(e.target.value)} />
+                <Input aria-label="Name of the clone" placeholder="Name (optional)" value={cloneName} onChange={(e) => setCloneName(e.target.value)} />
                 <Button size="sm" disabled={!cloneNewId || cloneGuest.isPending} onClick={() => cloneGuest.mutate()}>
                   <Copy className="h-3.5 w-3.5" /> Clone
                 </Button>

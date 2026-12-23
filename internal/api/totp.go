@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"ferrum/internal/auth"
@@ -116,8 +117,7 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if _, err := s.auth.VerifyPassword(r.Context(), u.Username, req.Password); err != nil {
-		writeErrorMsg(w, http.StatusUnauthorized, "incorrect password")
+	if !s.confirmPassword(w, r, req.Password) {
 		return
 	}
 	if err := s.auth.DisableTOTP(r.Context(), u.ID); err != nil {
@@ -126,4 +126,28 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "auth.2fa.disable", "auth", u.Username)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// adminResetTOTP turns off two-factor sign-in for someone who lost their
+// device. Their sessions end too: whoever has the lost phone may have one.
+func (s *Server) adminResetTOTP(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if u := userFromContext(r); u.ID == id {
+		writeErrorMsg(w, http.StatusBadRequest, "turn off your own two-factor authentication on your profile page")
+		return
+	}
+	username, ok := s.lookupUsername(w, r, id)
+	if !ok {
+		return
+	}
+	if err := s.auth.DisableTOTP(r.Context(), id); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.audit(r, "users.2fa.reset", "admin", username)
+	w.WriteHeader(http.StatusNoContent)
 }

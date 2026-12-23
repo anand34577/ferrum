@@ -2,21 +2,14 @@ package auth
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
-	"ferrum/internal/config"
-	"ferrum/internal/store"
+	"ferrum/internal/store/storetest"
 )
 
 func newTestService(t *testing.T) *Service {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
-	db, err := store.Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	return NewService(db, nil)
 }
 

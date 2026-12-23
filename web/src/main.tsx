@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { BrowserRouter } from "react-router-dom"
+import { BrowserRouter, HashRouter } from "react-router-dom"
 import App from "./App.tsx"
 import "./index.css"
 import { AuthProvider } from "./lib/auth"
@@ -10,6 +10,15 @@ import { AppToaster } from "@/components/layout/AppToaster"
 import { ConfirmProvider } from "@/components/ui/confirm-dialog"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { TipLayer } from "@/components/ui/tip-layer"
+
+// `vite build --mode demo` makes the public demo: the same app with every
+// API call answered from an in-memory fleet (src/demo), as static files. The
+// condition is a build-time constant, so none of it ends up in a real build.
+// The mock has to be in place before the first request; the hash keeps
+// client-side routes working on a host that only serves files.
+const demo = import.meta.env.MODE === "demo"
+if (demo) (await import("./demo/demoApi")).installDemoApi()
+const Router = demo ? HashRouter : BrowserRouter
 
 const queryClient = new QueryClient({
   // Realtime-by-default: every query polls unless it opts out (pass
@@ -35,9 +44,9 @@ createRoot(document.getElementById("root")!).render(
         <ThemeProvider>
           <ConfirmProvider>
             <TooltipProvider delayDuration={300} skipDelayDuration={200}>
-              <BrowserRouter>
+              <Router>
                 <App />
-              </BrowserRouter>
+              </Router>
             </TooltipProvider>
           </ConfirmProvider>
           <AppToaster />

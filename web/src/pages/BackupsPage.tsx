@@ -19,6 +19,7 @@ import { StatusDot } from "@/components/ui/status-dot"
 import { Timestamp } from "@/components/ui/timestamp"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type BackupJob, type ClusterResource, type ConnectionInventory, type ReplicationJob, type ReplicationStatus } from "@/lib/api"
+import { veOnly } from "@/lib/fleet"
 
 // PVE accepts both systemd-style calendar events ("sat 02:00", "mon-fri 08:00",
 // "*:0/15") and classic 5-field cron ("0 2 * * 6"). A full parser lives
@@ -46,6 +47,7 @@ export function BackupsPage() {
   const { data: inventory, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []
@@ -178,7 +180,7 @@ export function BackupsPage() {
         />
       ) : (
         <>
-          <CollapsibleCard title="Schedule a backup job">
+          <CollapsibleCard adminOnly title="Schedule a backup job">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -369,7 +371,7 @@ export function BackupsPage() {
               </Button>
           </CollapsibleCard>
 
-          <CollapsibleCard title="Run a backup now">
+          <CollapsibleCard adminOnly title="Run a backup now">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -459,7 +461,7 @@ export function BackupsPage() {
                       <div className="flex shrink-0 items-center gap-2">
                         <Badge variant={job.enabled === 0 ? "default" : "ok"}>{job.enabled === 0 ? "Disabled" : "Enabled"}</Badge>
                         <Hint label="Remove job">
-                          <Button
+                          <Button adminOnly
                             size="icon"
                             variant="ghost-danger"
                             aria-label={`Remove job ${job.id}`}
@@ -552,7 +554,7 @@ function ReplicationCard({ connId, name, nodes }: { connId: string; name: string
                 {status?.fail_count ? <Badge variant="error">{status.fail_count} failures</Badge> : null}
                 <Badge variant={job.disable === 1 ? "default" : "ok"}>{job.disable === 1 ? "Disabled" : "Enabled"}</Badge>
                 <Hint label="Run now">
-                  <Button size="icon" variant="ghost" aria-label="Run replication now" disabled={runNow.isPending} onClick={() => runNow.mutate(job)}>
+                  <Button adminOnly size="icon" variant="ghost" aria-label="Run replication now" disabled={runNow.isPending} onClick={() => runNow.mutate(job)}>
                     <RefreshCw className="h-3.5 w-3.5" />
                   </Button>
                 </Hint>

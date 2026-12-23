@@ -2,15 +2,19 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"ferrum/internal/connections"
 	"ferrum/internal/pbs"
 	"ferrum/internal/pve"
 )
@@ -155,7 +159,11 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "connections.create", "connections", req.Name)
 	slog.Info("connection created", "id", id, "name", req.Name, "type", req.Type, "host", req.Host, "authType", req.AuthType)
-	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+	resp := map[string]string{"id": id}
+	if warning := s.duplicateNameWarning(r.Context(), req.Name, id); warning != "" {
+		resp["warning"] = warning
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // defaultPortFor returns the conventional API port for a connection type
@@ -202,6 +210,31 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.writeError(w, http.StatusBadRequest, err)
 		return
+	}
+
+	var name, host string
+	err := s.db.QueryRowContext(r.Context(), `SELECT name, host FROM connections WHERE id = ?`, id).Scan(&name, &host)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErrorMsg(w, http.StatusNotFound, "connection not found")
+		return
+	}
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if req.Name != nil {
+		name = strings.TrimSpace(*req.Name)
+		req.Name = &name
+	}
+	if req.Host != nil {
+		host = strings.TrimSpace(*req.Host)
+		req.Host = &host
+	}
+	if req.Name != nil || req.Host != nil {
+		if err := validateNameAndHost(name, host); err != nil {
+			writeErrorMsg(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	sets := []string{}
@@ -332,12 +365,18 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 	// Drop any cached ticket so edited credentials (or a demoted verify-TLS
 	// setting) take effect immediately instead of up to ticketTTL later.
 	s.connections.Invalidate(id)
-	s.audit(r, "connections.update", "connections", id)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	s.audit(r, "connections.update", "connections", name)
+	resp := map[string]string{"status": "ok"}
+	if warning := s.duplicateNameWarning(r.Context(), name, id); req.Name != nil && warning != "" {
+		resp["warning"] = warning
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	name := id
+	_ = s.db.QueryRowContext(r.Context(), `SELECT name FROM connections WHERE id = ?`, id).Scan(&name) // for the audit entry only
 	res, err := s.db.ExecContext(r.Context(), `DELETE FROM connections WHERE id = ?`, id)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
@@ -350,9 +389,15 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 	// Deleting a connection is meant to revoke access to it now — drop the
 	// cached client so a stale ticket can't keep authenticating afterward.
 	s.connections.Invalidate(id)
-	s.audit(r, "connections.delete", "connections", id)
+	s.audit(r, "connections.delete", "connections", name)
 	slog.Info("connection deleted", "id", id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeTestFailure explains a failed connection test. The person testing is
+// the administrator setting it up, so they get the original error as well.
+func writeTestFailure(w http.ResponseWriter, err error) {
+	writeJSON(w, http.StatusBadGateway, map[string]string{"error": connections.Explain(err), "detail": err.Error()})
 }
 
 func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) {
@@ -377,12 +422,12 @@ func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) {
 		if req.AuthType == "token" {
 			client.WithAPIToken(req.TokenID, req.TokenSecret)
 		} else if err := client.Login(r.Context(), req.Username, req.Password); err != nil {
-			writeErrorMsg(w, http.StatusBadGateway, "login failed: "+err.Error())
+			writeTestFailure(w, err)
 			return
 		}
 		version, err := client.Version(r.Context())
 		if err != nil {
-			writeErrorMsg(w, http.StatusBadGateway, "connection failed: "+err.Error())
+			writeTestFailure(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
@@ -393,23 +438,48 @@ func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) {
 	if req.AuthType == "token" {
 		client.WithAPIToken(req.TokenID, req.TokenSecret)
 	} else if err := client.Login(r.Context(), req.Username, req.Password); err != nil {
-		writeErrorMsg(w, http.StatusBadGateway, "login failed: "+err.Error())
+		writeTestFailure(w, err)
 		return
 	}
 
 	version, err := client.Version(r.Context())
 	if err != nil {
-		writeErrorMsg(w, http.StatusBadGateway, "connection failed: "+err.Error())
+		writeTestFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
 }
 
+// validateNameAndHost is shared by create, test and update.
+func validateNameAndHost(name, host string) error {
+	switch {
+	case name == "" || host == "":
+		return fmt.Errorf("name and host are required")
+	case len([]rune(name)) > maxNameLen:
+		return fmt.Errorf("name must be at most 100 characters")
+	case strings.ContainsAny(host, "/ \t@?#"):
+		return fmt.Errorf("host must be a plain hostname or IP address, without https:// or a path")
+	}
+	return nil
+}
+
+// duplicateNameWarning tells the caller another connection has this name.
+// Allowed, since nothing depends on names being unique — but two rows called
+// the same are told apart by nobody.
+func (s *Server) duplicateNameWarning(ctx context.Context, name, exceptID string) string {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM connections WHERE LOWER(name) = LOWER(?) AND id != ?`, name, exceptID).Scan(&n); err != nil || n == 0 {
+		return ""
+	}
+	return "Another connection is also called \"" + name + "\". Consider giving them different names."
+}
+
 // validateConnectionRequest enforces the request shape shared by create and
 // test: a name, a host, a sane port, and a known auth type with credentials.
 func validateConnectionRequest(req *createConnectionRequest) error {
-	if req.Name == "" || req.Host == "" {
-		return fmt.Errorf("name and host are required")
+	req.Name, req.Host = strings.TrimSpace(req.Name), strings.TrimSpace(req.Host)
+	if err := validateNameAndHost(req.Name, req.Host); err != nil {
+		return err
 	}
 	if req.Type != "" && req.Type != "pve" && req.Type != "pbs" {
 		return fmt.Errorf(`type must be "pve" or "pbs"`)
@@ -425,6 +495,9 @@ func validateConnectionRequest(req *createConnectionRequest) error {
 	}
 	if req.AuthType == "password" && req.Username == "" {
 		return fmt.Errorf("username is required for password auth")
+	}
+	if req.AuthType == "password" && req.Password == "" {
+		return fmt.Errorf("password is required for password auth")
 	}
 	return nil
 }
@@ -463,7 +536,7 @@ func (s *Server) pbsClientFor(ctx context.Context, id string) (*pbs.Client, erro
 		return nil, err
 	}
 	if connType != "pbs" {
-		return nil, fmt.Errorf("connection %s is not a PBS connection", id)
+		return nil, fmt.Errorf("%w: %s is not a PBS connection", connections.ErrWrongType, id)
 	}
 	return s.connections.PBSClientFor(ctx, id)
 }
@@ -472,6 +545,9 @@ func (s *Server) pbsClientFor(ctx context.Context, id string) (*pbs.Client, erro
 func (s *Server) connectionType(ctx context.Context, id string) (string, error) {
 	var connType string
 	err := s.db.QueryRowContext(ctx, `SELECT type FROM connections WHERE id = ?`, id).Scan(&connType)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", connections.ErrNotFound
+	}
 	return connType, err
 }
 

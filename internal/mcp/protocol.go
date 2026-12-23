@@ -56,6 +56,14 @@ type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
+	Annotations *toolHints     `json:"annotations,omitempty"`
+}
+
+// toolHints tells an MCP client which tools change things, so it can ask its
+// user before running one.
+type toolHints struct {
+	ReadOnly    bool `json:"readOnlyHint"`
+	Destructive bool `json:"destructiveHint"`
 }
 
 type toolsListResult struct {

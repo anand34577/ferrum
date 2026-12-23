@@ -10,6 +10,7 @@ import {
   Panel,
   Position,
   ReactFlow,
+  useNodesInitialized,
   useNodesState,
   useReactFlow,
   type Edge,
@@ -20,7 +21,7 @@ import {
 import "@xyflow/react/dist/style.css"
 import { toSvg } from "html-to-image"
 import { Boxes, Check, Download, KeyRound, Lock, Magnet, MoreHorizontal, Pencil, Server, ServerCog, Waypoints } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { api, type ClusterResource, type Connection, type ConnectionInventory } from "@/lib/api"
@@ -139,7 +140,7 @@ interface ConnInfo {
 }
 
 /** Proxmox cluster/server entry point — carries its connection string. */
-function ConnectionNode({ data }: NodeProps<Node<{ label: string; online: boolean; address?: string; auth?: string; verifyTls?: boolean; nodes?: number; guests?: number }>>) {
+function ConnectionNode({ data }: NodeProps<Node<{ label: string; type?: string; online: boolean; address?: string; auth?: string; verifyTls?: boolean; nodes?: number; guests?: number }>>) {
   return (
     <div
       className={cn(
@@ -173,7 +174,7 @@ function ConnectionNode({ data }: NodeProps<Node<{ label: string; online: boolea
         )}
         {(data.nodes !== undefined || data.guests !== undefined) && (
           <span className="ml-auto shrink-0 tabular">
-            {data.nodes ?? 0} nodes · {data.guests ?? 0} guests
+            {data.type === "pbs" ? "Backup Server" : `${data.nodes ?? 0} nodes · ${data.guests ?? 0} guests`}
           </span>
         )}
       </div>
@@ -359,6 +360,24 @@ function ExportSvgButton() {
   )
 }
 
+/** Frames the whole diagram once every card of the loaded fleet is on the
+ * canvas and measured. ReactFlow's own `fitView` runs at mount, when there is
+ * only the hub card, so the page opened on a corner of the graph. Once only:
+ * later polls must not take the view away from someone who has panned. */
+function FitOnFirstLoad({ expected }: { expected: number }) {
+  const { fitView, getNodes } = useReactFlow()
+  const measured = useNodesInitialized()
+  const done = useRef(false)
+  useEffect(() => {
+    if (done.current || expected === 0 || !measured) return
+    const nodes = getNodes()
+    if (nodes.length < expected || nodes.some((n) => !n.measured?.width)) return
+    done.current = true
+    void fitView({ padding: 0.08, maxZoom: 1 })
+  }, [measured, expected, fitView, getNodes])
+  return null
+}
+
 /** MiniMap colors can't use CSS variables — @xyflow applies them as SVG
  * presentation attributes, where var() is invalid — so the live token values
  * are resolved once per theme instead of duplicating them as hardcoded
@@ -409,14 +428,20 @@ export function TopologyPage() {
   )
 
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([])
-  // Re-sync the graph on every inventory poll while keeping manually dragged
-  // positions (in-memory and persisted) intact.
+  // Re-sync the graph on every inventory poll. Cards that were moved are
+  // already in graphNodes at their saved place; only one being dragged right
+  // now is ahead of it. Everything else follows the layout, which changes
+  // when guests come and go.
   useEffect(() => {
+    if (!data) return
     setNodes((current) => {
-      const posById = new Map(current.map((n) => [n.id, { ...n.position }]))
-      return graphNodes.map((n) => ({ ...n, position: posById.get(n.id) ?? n.position }))
+      const dragging = new Map(current.filter((n) => n.dragging).map((n) => [n.id, n]))
+      return graphNodes.map((n) => {
+        const held = dragging.get(n.id)
+        return held ? { ...n, position: held.position, dragging: true } : n
+      })
     })
-  }, [graphNodes, setNodes])
+  }, [data, graphNodes, setNodes])
 
   // savedPositions otherwise only grows — a deleted guest's dragged position
   // stays in localStorage forever. Once a real (non-empty, non-error) fetch
@@ -478,8 +503,6 @@ export function TopologyPage() {
           nodesConnectable={false}
           elementsSelectable
           minZoom={0.1}
-          fitView
-          fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
           proOptions={{ hideAttribution: true }}
           snapToGrid={snapEnabled}
           snapGrid={SNAP_GRID}
@@ -493,9 +516,12 @@ export function TopologyPage() {
               navigate(guestUrl(node.data.connId as string, node.data.vmid as number | undefined, node.data.label as string))
             } else if (node.type === "overflow" && node.data.connId) {
               navigate(`/inventory?conn=${encodeURIComponent(node.data.connId as string)}`)
+            } else if (node.type === "connection" && node.data.type === "pbs") {
+              navigate("/pbs")
             }
           }}
         >
+          <FitOnFirstLoad expected={data ? graphNodes.length : 0} />
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--border)" />
           <Controls showInteractive={false} />
           <MiniMap
@@ -601,9 +627,12 @@ function buildGraph(
     draggable: true,
   })
 
-  const connGapY = 420
-  connections.forEach((conn, connIdx) => {
-    const connY = connIdx * connGapY
+  // Each host claims as much height as its own guests need and the next one
+  // starts below it, so a busy host never covers its neighbours. Guests wrap
+  // into columns: forty in one strip made the whole diagram unreadable.
+  let nextY = 0
+  connections.forEach((conn) => {
+    const connY = nextY
     const connNodeId = `conn-${conn.connectionId}`
     const info = infoByConn.get(conn.connectionId)
     const connString = info ? `${info.host}:${info.port}` : undefined
@@ -616,6 +645,7 @@ function buildGraph(
       position: savedPositions[connNodeId] ?? { x: 300, y: connY + 40 },
       data: {
         label: conn.name,
+        type: conn.type,
         online: conn.online,
         address: connString,
         auth: info?.auth,
@@ -632,9 +662,19 @@ function buildGraph(
       style: { stroke: conn.online ? "var(--status-ok)" : "var(--status-error)", strokeWidth: 2 },
     })
 
-    pveNodes.forEach((pn: ClusterResource, nodeIdx) => {
+    pveNodes.forEach((pn: ClusterResource) => {
       const nodeId = `node-${conn.connectionId}-${pn.node}`
-      const nodeY = connY + nodeIdx * 118
+      const allNodeGuests = guests.filter((g) => g.node === pn.node)
+      const overflowCount = Math.max(0, allNodeGuests.length - GUEST_NODE_CAP)
+      const nodeGuests = overflowCount > 0 ? allNodeGuests.slice(0, GUEST_NODE_CAP) : allNodeGuests
+      const slots = nodeGuests.length + (overflowCount > 0 ? 1 : 0) // the "+n more" card takes one
+      const rows = Math.min(slots, Math.max(6, Math.ceil(Math.sqrt(slots * 2))))
+      const height = Math.max(118, rows * 84)
+      const top = nextY
+      nextY += height + 20
+      const nodeY = top + (height - 118) / 2
+      const guestTop = top + (height - rows * 84) / 2
+      const slotPosition = (i: number) => ({ x: 1010 + Math.floor(i / rows) * 200, y: guestTop + (i % rows) * 84 })
       nodes.push({
         id: nodeId,
         type: "pveNode",
@@ -668,19 +708,12 @@ function buildGraph(
         },
       })
 
-      const allNodeGuests = guests.filter((g) => g.node === pn.node)
-      const overflowCount = Math.max(0, allNodeGuests.length - GUEST_NODE_CAP)
-      const nodeGuests = overflowCount > 0 ? allNodeGuests.slice(0, GUEST_NODE_CAP) : allNodeGuests
-      // +1 slot in the centering math when there's an overflow card, so it
-      // takes its place in the stack instead of the real guests re-centering
-      // around a slot that isn't there.
-      const slots = nodeGuests.length + (overflowCount > 0 ? 1 : 0)
       nodeGuests.forEach((g, guestIdx) => {
         const guestId = `guest-${conn.connectionId}-${g.id}`
         nodes.push({
           id: guestId,
           type: "guest",
-          position: savedPositions[guestId] ?? { x: 1010, y: nodeY + guestIdx * 84 - ((slots - 1) * 84) / 2 },
+          position: savedPositions[guestId] ?? slotPosition(guestIdx),
           data: {
             label: g.name ?? `#${g.vmid}`,
             connId: conn.connectionId,
@@ -707,7 +740,7 @@ function buildGraph(
         nodes.push({
           id: overflowId,
           type: "overflow",
-          position: savedPositions[overflowId] ?? { x: 1010, y: nodeY + nodeGuests.length * 84 - ((slots - 1) * 84) / 2 },
+          position: savedPositions[overflowId] ?? slotPosition(nodeGuests.length),
           data: { count: overflowCount, connId: conn.connectionId, nodeName: pn.node },
         })
         edges.push({
@@ -718,7 +751,13 @@ function buildGraph(
         })
       }
     })
+    // At least the height of the connection's own card, plus a gap that sets
+    // one cluster apart from the next.
+    nextY = Math.max(nextY, connY + 120) + 40
+    const own = nodes.find((n) => n.id === connNodeId)
+    if (own && !savedPositions[connNodeId]) own.position = { x: 300, y: connY + (nextY - connY - 40) / 2 - 45 }
   })
+  if (!savedPositions["root"]) nodes[0].position = { x: -80, y: Math.max(0, nextY / 2 - 40) }
 
   return { graphNodes: nodes, edges }
 }

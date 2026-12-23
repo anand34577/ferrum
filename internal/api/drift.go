@@ -364,7 +364,7 @@ type driftSummaryEntry struct {
 // same bounded-concurrency way the fleet overview and inventory endpoints
 // do — one slow/unreachable connection shouldn't stall the whole summary.
 func (s *Server) driftSummary(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections WHERE type = 'pve' ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return

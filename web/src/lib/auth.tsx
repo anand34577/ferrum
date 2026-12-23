@@ -88,6 +88,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+/** Whether the signed-in user may change things. The API refuses every
+ * change from anyone else, so controls that change something are hidden from
+ * them — `<Button adminOnly>` and `<AdminOnly>` are the usual ways to ask.
+ * False (rather than a throw) without a provider, so shared UI components
+ * can call it anywhere. */
+// eslint-disable-next-line react/only-export-components
+export function useIsAdmin(): boolean {
+  return useContext(AuthContext)?.user?.isAdmin ?? false
+}
+
+/** Renders its children for administrators only. */
+export function AdminOnly({ children }: { children: ReactNode }) {
+  return useIsAdmin() ? <>{children}</> : null
+}
+
 // Provider and its consumer hook live in one file on purpose (React's context
 // pattern); splitting the hook out would churn every consumer file for no
 // runtime gain.
