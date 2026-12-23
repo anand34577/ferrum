@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
-	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -252,7 +252,7 @@ func (s *Server) sshWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientConn, err := upgrader.Upgrade(w, r, nil)
+	clientConn, err := s.upgradeWebSocket(w, r)
 	if err != nil {
 		return
 	}

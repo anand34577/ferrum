@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -137,9 +138,16 @@ type Client struct {
 	// API-token auth (preferred): "PBSAPIToken=user@realm!tokenid:secret".
 	apiTokenHeader string
 
-	// Ticket auth (username/password): filled in by Login.
+	// Ticket auth (username/password): written by Login, read by every
+	// concurrent request on the shared cached client.
+	authMu sync.Mutex
 	ticket string
 	csrf   string
+
+	// relogin renews an expired ticket; reloginMu keeps a burst of rejected
+	// requests down to one login. Both unused for token auth.
+	relogin   func(ctx context.Context) error
+	reloginMu sync.Mutex
 }
 
 type Option func(*Client)
@@ -304,9 +312,38 @@ func (c *Client) Login(ctx context.Context, username, password string) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&out); err != nil {
 		return err
 	}
+	c.authMu.Lock()
 	c.ticket = out.Data.Ticket
 	c.csrf = out.Data.CSRFPreventionToken
+	c.authMu.Unlock()
 	return nil
+}
+
+// SetRelogin gives a ticket-authenticated client a way to renew its own
+// session. When upstream answers 401 — the ticket expired early, or the
+// server's auth key changed — the request is retried once after fn succeeds.
+func (c *Client) SetRelogin(fn func(ctx context.Context) error) {
+	c.relogin = fn
+}
+
+// renew logs in again unless another request already replaced the ticket
+// the caller was rejected with. It reports whether a retry is worthwhile.
+func (c *Client) renew(ctx context.Context, rejected string) bool {
+	if c.relogin == nil {
+		return false
+	}
+	c.reloginMu.Lock()
+	defer c.reloginMu.Unlock()
+	if c.currentTicket() != rejected {
+		return true
+	}
+	return c.relogin(ctx) == nil
+}
+
+func (c *Client) currentTicket() string {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.ticket
 }
 
 func (c *Client) authenticate(req *http.Request) {
@@ -314,10 +351,13 @@ func (c *Client) authenticate(req *http.Request) {
 		req.Header.Set("Authorization", c.apiTokenHeader)
 		return
 	}
-	if c.ticket != "" {
-		req.AddCookie(&http.Cookie{Name: "PBSAuthCookie", Value: c.ticket})
+	c.authMu.Lock()
+	ticket, csrf := c.ticket, c.csrf
+	c.authMu.Unlock()
+	if ticket != "" {
+		req.AddCookie(&http.Cookie{Name: "PBSAuthCookie", Value: ticket})
 		if req.Method != http.MethodGet {
-			req.Header.Set("CSRFPreventionToken", c.csrf)
+			req.Header.Set("CSRFPreventionToken", csrf)
 		}
 	}
 }
@@ -344,6 +384,16 @@ func (c *Client) postLong(ctx context.Context, path string, form url.Values, out
 // legitimately run for minutes, bounded by the caller's ctx instead of
 // httpClient's 30s whole-request timeout.
 func (c *Client) doOn(ctx context.Context, hc *http.Client, method, path string, query url.Values, form url.Values, out any) error {
+	ticket := c.currentTicket()
+	err := c.doOnce(ctx, hc, method, path, query, form, out)
+	// A 401 means upstream did nothing, so repeating even a POST is safe.
+	if errors.Is(err, ErrUnauthorized) && c.renew(ctx, ticket) {
+		return c.doOnce(ctx, hc, method, path, query, form, out)
+	}
+	return err
+}
+
+func (c *Client) doOnce(ctx context.Context, hc *http.Client, method, path string, query url.Values, form url.Values, out any) error {
 	full := c.baseURL + path
 	if len(query) > 0 {
 		full += "?" + query.Encode()

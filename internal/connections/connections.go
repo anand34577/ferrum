@@ -6,6 +6,7 @@ package connections
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
@@ -136,6 +137,9 @@ func (r *Resolver) credsFor(ctx context.Context, id string) (*connectionCreds, e
 		SELECT host, port, type, auth_type, COALESCE(token_id,''), COALESCE(token_secret_enc,''), COALESCE(username,''), COALESCE(password_enc,''), verify_tls, COALESCE(tls_fingerprint,'')
 		FROM connections WHERE id = ?`, id,
 	).Scan(&c.host, &c.port, &c.connType, &c.authType, &tokenID, &tokenEnc, &username, &passwordEn, &verify, &fingerprint)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +204,10 @@ func (r *Resolver) login(ctx context.Context, id string) (*pve.Client, error) {
 		return entry.client, nil
 	}
 
+	// Captured before the credential read: any invalidation from here until
+	// the store below means the credentials may already be stale, and the
+	// freshly-built client must not be cached over that invalidation.
+	gen := r.generation(id)
 	creds, err := r.credsFor(ctx, id)
 	if err != nil {
 		return nil, err
@@ -209,12 +217,8 @@ func (r *Resolver) login(ctx context.Context, id string) (*pve.Client, error) {
 	// pbsLogin) — the API layer guards its routes, but the poller, digest,
 	// and health scorers call the resolver directly with whatever is stored.
 	if creds.connType != "pve" {
-		return nil, fmt.Errorf("connection %s is not a PVE connection", id)
+		return nil, fmt.Errorf("%w: %s is not a PVE connection", ErrWrongType, id)
 	}
-	// Captured after the credential read: any invalidation from here until
-	// the store below means the credentials may already be stale, and the
-	// freshly-built client must not be cached over that invalidation.
-	gen := r.generation(id)
 	client := pve.New(creds.host, creds.port,
 		pve.WithInsecureSkipVerify(!creds.verifyTLS),
 		// A configured pin replaces CA validation entirely (see
@@ -243,6 +247,10 @@ func (r *Resolver) login(ctx context.Context, id string) (*pve.Client, error) {
 			r.invalidate(id)
 			return nil, err
 		}
+		// Lets the client renew its own ticket when upstream rejects it
+		// mid-life, so every caller recovers — not only the few wrapped in
+		// RetryOnUnauthorized.
+		client.SetRelogin(func(ctx context.Context) error { return client.Login(ctx, creds.username, password) })
 		expires = time.Now().Add(ticketTTL)
 	default:
 		return nil, &unknownAuthTypeError{authType: creds.authType}
@@ -285,6 +293,7 @@ func (r *Resolver) pbsLogin(ctx context.Context, id string) (*pbs.Client, error)
 		return entry.client, nil
 	}
 
+	gen := r.generation(id) // before the credential read — see login
 	creds, err := r.credsFor(ctx, id)
 	if err != nil {
 		return nil, err
@@ -292,9 +301,8 @@ func (r *Resolver) pbsLogin(ctx context.Context, id string) (*pbs.Client, error)
 	// Mirror of login's type check: only pbs-typed rows may build a PBS
 	// client, so a pve-typed id can't be pointed at a PBS endpoint.
 	if creds.connType != "pbs" {
-		return nil, fmt.Errorf("connection %s is not a PBS connection", id)
+		return nil, fmt.Errorf("%w: %s is not a PBS connection", ErrWrongType, id)
 	}
-	gen := r.generation(id)
 	// Both paths pin identically: an empty fingerprint is a no-op, a set one
 	// replaces skip-verify with a SHA-256 pin of the server certificate.
 	client := pbs.New(creds.host, creds.port, pbs.WithInsecureSkipVerify(!creds.verifyTLS), pbs.WithFingerprint(creds.tlsFingerprint))
@@ -316,6 +324,10 @@ func (r *Resolver) pbsLogin(ctx context.Context, id string) (*pbs.Client, error)
 			r.invalidate(id)
 			return nil, err
 		}
+		// Lets the client renew its own ticket when upstream rejects it
+		// mid-life, so every caller recovers — not only the few wrapped in
+		// RetryOnUnauthorized.
+		client.SetRelogin(func(ctx context.Context) error { return client.Login(ctx, creds.username, password) })
 		expires = time.Now().Add(ticketTTL)
 	default:
 		return nil, &unknownAuthTypeError{authType: creds.authType}

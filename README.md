@@ -15,7 +15,7 @@ Fleet control for Proxmox VE — a single dashboard for every cluster and standa
 - **Inventory & operations** — nodes, VMs, and LXCs with live consoles/shells (noVNC + xterm.js), snapshots, guest agent file browser, bulk start/stop/migrate, and cross-cluster guest migration.
 - **Storage & backups** — pool usage and Ceph health across every connection, backup job status and replication, and PBS remote integration alongside native PVE storage.
 - **High availability, firewall & SDN** — HA groups/resources, cluster and per-node firewall rules, and SDN zones/VNets/subnets, all per connection.
-- **Alerting & automation** — threshold-based alerts (CPU/memory/disk/guest), config drift detection, guest lifecycle policies, capacity forecasting, a fleet health score, scheduled health-digest emails, and Terraform/Ansible inventory export.
+- **Alerting & automation** — threshold-based alerts (CPU/memory/disk/guest) with an optional "must last N minutes", built-in checks for unreachable hosts, offline nodes, failed backups and expiring certificates, config drift detection, guest lifecycle policies, capacity forecasting, a fleet health score, scheduled health-digest emails, and Terraform/Ansible inventory export.
 - **Integrations** — outbound webhooks for real-time events, a REST API and MCP server (scoped API keys, so any MCP-capable agent or script can drive Ferrum), and a built-in AI Assistant that can use any OpenAI-compatible provider.
 - **Access & auditing** — user management with role labels (effective access control is admin vs non-admin), optional OIDC single sign-on, session/certificate monitoring, and a full audit log of every mutating action across the UI, REST API, and MCP.
 - **A dozen look-and-feel presets** — Enterprise, Proxmox-native, Terminal, Glass Flight Deck, Midnight, Paper, Glassmorphism, Neumorphism, Brutalist, Solarized, High Contrast, and Aurora — each with light/dark and a choice of accent colors.
@@ -198,6 +198,14 @@ The AI Assistant and MCP tool-calling loop use any OpenAI-chat-completions-compa
 ## API access, MCP, and audit logging
 
 Any user can generate long-lived API keys under **Profile > API Keys** — scoped to either the general REST API (`Authorization: Bearer <key>` against `/api/v1/...`, for 3rd-party integrations and scripts) or the MCP endpoint only (`/mcp`, for Claude Code/Desktop or any other MCP-capable agent — see **Profile > MCP integration** for ready-to-paste config). Both surfaces are off by default and must be turned on by an admin under **Settings > API & MCP**, which also caps how many tool calls the AI Assistant's agent loop can make per message. Every mutating action — through the UI, the REST API, or MCP — is recorded with who, what, and when under **Audit Log** (admin-only).
+
+**API keys.** Managing credentials (API keys, two-factor authentication, passwords) needs a signed-in browser session; a key can't create or change keys. Administrators can see and revoke every key under **Users**. Resetting someone's password ends their sessions and revokes their keys. If administrators are required to use two-factor authentication, that also applies to their API and MCP keys.
+
+**AI Assistant.** Looking things up happens right away. Anything that changes your infrastructure waits until you have seen exactly what would run and allowed it. The read-only switch keeps changing tools away from the model altogether. External MCP clients do their own asking: Ferrum marks which tools only read (`readOnlyHint`).
+
+**What non-administrators can see.** They can view inventory, metrics and guest configuration, but not node logs (syslog and journal), and they can't change anything.
+
+**Audit log.** Entries are kept for 365 days by default (**Settings > System**, 30 to 3650 days). Failed sign-ins are capped separately so they can't push other entries out. If an entry can't be saved, the Audit Log page says so and the server log has the details.
 
 ## License
 

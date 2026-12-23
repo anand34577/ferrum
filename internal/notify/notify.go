@@ -5,18 +5,23 @@ package notify
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type GotifyConfig struct {
@@ -178,7 +183,7 @@ func tlsAuth(cfg SMTPConfig) smtp.Auth {
 // choosing both explicitly (a trusted internal network) is not for Ferrum
 // to second-guess.
 func sendPlain(addr string, cfg SMTPConfig, to []string, msg []byte) error {
-	c, err := smtp.Dial(addr)
+	c, err := dialSMTP(addr)
 	if err != nil {
 		return fmt.Errorf("dialing: %w", err)
 	}
@@ -207,12 +212,35 @@ func (a *unencryptedPlainAuth) Next(_ []byte, more bool) ([]byte, error) {
 	return nil, nil
 }
 
+const (
+	smtpDialTimeout = 10 * time.Second
+	smtpSendTimeout = 60 * time.Second // the whole conversation
+)
+
+// dialSMTP is smtp.Dial with limits. Without them a mail server that accepts
+// the connection and then says nothing holds a notification slot forever.
+func dialSMTP(addr string) (*smtp.Client, error) {
+	conn, err := net.DialTimeout("tcp", addr, smtpDialTimeout)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(smtpSendTimeout))
+	host, _, _ := net.SplitHostPort(addr)
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
 func sendImplicitTLS(addr, host string, auth smtp.Auth, from string, to []string, msg []byte) error {
-	conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: host})
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: smtpDialTimeout}, "tcp", addr, &tls.Config{ServerName: host})
 	if err != nil {
 		return fmt.Errorf("dialing (implicit TLS): %w", err)
 	}
 	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(smtpSendTimeout))
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
 		return fmt.Errorf("starting SMTP session: %w", err)
@@ -225,7 +253,7 @@ func sendImplicitTLS(addr, host string, auth smtp.Auth, from string, to []string
 // succeed rather than silently falling back to plaintext auth, since the
 // user explicitly asked for TLS.
 func sendStartTLS(addr, host string, auth smtp.Auth, from string, to []string, msg []byte) error {
-	c, err := smtp.Dial(addr)
+	c, err := dialSMTP(addr)
 	if err != nil {
 		return fmt.Errorf("dialing: %w", err)
 	}
@@ -279,13 +307,48 @@ func splitRecipients(s string) []string {
 	return out
 }
 
+// buildMessage assembles the raw email. Titles carry names that come from
+// Proxmox, so nothing reaches a header line without passing headerValue: a
+// line break in one would otherwise start a header of the sender's choosing.
 func buildMessage(from string, to []string, subject, body string) []byte {
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\n", from)
-	fmt.Fprintf(&b, "To: %s\r\n", strings.Join(to, ", "))
-	fmt.Fprintf(&b, "Subject: %s\r\n", subject)
-	b.WriteString("MIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: text/plain; charset=\"utf-8\"\r\n\r\n")
-	b.WriteString(body)
+	header := func(name, value string) { fmt.Fprintf(&b, "%s: %s\r\n", name, value) }
+	recipients := make([]string, len(to))
+	for i, rcpt := range to {
+		recipients[i] = headerValue(rcpt)
+	}
+	header("From", headerValue(from))
+	header("To", strings.Join(recipients, ", "))
+	header("Subject", mime.QEncoding.Encode("utf-8", headerValue(subject)))
+	header("Date", time.Now().Format(time.RFC1123Z))
+	header("Message-ID", "<"+rand.Text()+"@"+messageIDHost(from)+">")
+	header("MIME-Version", "1.0")
+	header("Content-Type", `text/plain; charset="utf-8"`)
+	header("Content-Transfer-Encoding", "quoted-printable")
+	b.WriteString("\r\n")
+	qp := quotedprintable.NewWriter(&b) // also turns "\n" into CRLF and wraps long lines
+	_, _ = qp.Write([]byte(body))       // a strings.Builder never fails
+	_ = qp.Close()
 	return []byte(b.String())
+}
+
+// headerValue flattens a value to one line without control characters.
+func headerValue(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
+// messageIDHost is the sender's domain, which is what mail servers expect to
+// the right of the @ in a Message-ID.
+func messageIDHost(from string) string {
+	if addr, err := mail.ParseAddress(from); err == nil {
+		if _, domain, ok := strings.Cut(addr.Address, "@"); ok {
+			return domain
+		}
+	}
+	return "ferrum.invalid"
 }

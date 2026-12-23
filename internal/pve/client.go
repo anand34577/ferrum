@@ -150,6 +150,11 @@ type Client struct {
 	authMu sync.Mutex
 	ticket string
 	csrf   string
+
+	// relogin renews an expired ticket; reloginMu keeps a burst of rejected
+	// requests down to one login. Both unused for token auth.
+	relogin   func(ctx context.Context) error
+	reloginMu sync.Mutex
 }
 
 type Option func(*Client)
@@ -319,6 +324,33 @@ func (c *Client) Login(ctx context.Context, username, password string) error {
 	return nil
 }
 
+// SetRelogin gives a ticket-authenticated client a way to renew its own
+// session. When upstream answers 401 — the ticket expired early, or the
+// server's auth key changed — the request is retried once after fn succeeds.
+func (c *Client) SetRelogin(fn func(ctx context.Context) error) {
+	c.relogin = fn
+}
+
+// renew logs in again unless another request already replaced the ticket
+// the caller was rejected with. It reports whether a retry is worthwhile.
+func (c *Client) renew(ctx context.Context, rejected string) bool {
+	if c.relogin == nil {
+		return false
+	}
+	c.reloginMu.Lock()
+	defer c.reloginMu.Unlock()
+	if c.currentTicket() != rejected {
+		return true
+	}
+	return c.relogin(ctx) == nil
+}
+
+func (c *Client) currentTicket() string {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.ticket
+}
+
 // isNotAvailable classifies upstream responses that mean "this server
 // doesn't have that feature" rather than "the request failed": PVE answers
 // 501 for endpoints its version doesn't implement, and 500 with a
@@ -340,6 +372,16 @@ func (c *Client) do(ctx context.Context, method, path string, body url.Values, o
 // timeout (cluster join blocks until the joining node has synced corosync
 // state, which can take minutes).
 func (c *Client) doOn(ctx context.Context, hc *http.Client, method, path string, body url.Values, out any) error {
+	ticket := c.currentTicket()
+	err := c.doOnce(ctx, hc, method, path, body, out)
+	// A 401 means upstream did nothing, so repeating even a POST is safe.
+	if errors.Is(err, ErrUnauthorized) && c.renew(ctx, ticket) {
+		return c.doOnce(ctx, hc, method, path, body, out)
+	}
+	return err
+}
+
+func (c *Client) doOnce(ctx context.Context, hc *http.Client, method, path string, body url.Values, out any) error {
 	var reqBody io.Reader
 	if body != nil {
 		reqBody = strings.NewReader(body.Encode())
@@ -429,6 +471,15 @@ func (c *Client) PostMultipart(ctx context.Context, path, contentType string, bo
 // buffering it into memory like do() — the caller MUST close the response
 // body. path is relative to /api2/json, same as every other method here.
 func (c *Client) StreamGet(ctx context.Context, path string) (*http.Response, error) {
+	ticket := c.currentTicket()
+	resp, err := c.streamGetOnce(ctx, path)
+	if errors.Is(err, ErrUnauthorized) && c.renew(ctx, ticket) {
+		return c.streamGetOnce(ctx, path)
+	}
+	return resp, err
+}
+
+func (c *Client) streamGetOnce(ctx context.Context, path string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return nil, err
@@ -494,6 +545,7 @@ func (c *Client) post(ctx context.Context, path string, form url.Values, out any
 func (c *Client) put(ctx context.Context, path string, form url.Values, out any) error {
 	return c.do(ctx, http.MethodPut, path, form, out)
 }
+
 // delete issues a DELETE. Proxmox's API rejects any request body on DELETE
 // ("Unexpected content for method 'DELETE'"), unlike POST/PUT, so params go
 // on the query string instead of through do()'s form-body encoding.

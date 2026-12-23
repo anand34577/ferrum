@@ -22,7 +22,6 @@ import (
 	"ferrum/internal/api"
 	"ferrum/internal/auth"
 	"ferrum/internal/config"
-	"ferrum/internal/connections"
 	"ferrum/internal/digest"
 	"ferrum/internal/events"
 	"ferrum/internal/notify"
@@ -78,18 +77,10 @@ func main() {
 	}
 
 	if *healthcheck {
-		addr := cfg.Server.Addr
-		if i := strings.LastIndex(addr, ":"); i >= 0 {
-			addr = "127.0.0.1" + addr[i:]
-		} else {
-			addr = "127.0.0.1:" + addr
-		}
-		client := &http.Client{Timeout: 5 * time.Second}
-		resp, err := client.Get("http://" + addr + "/api/v1/health")
-		if err != nil || resp.StatusCode != http.StatusOK {
+		if err := probeHealth(cfg.Server); err != nil {
+			fmt.Fprintln(os.Stderr, "unhealthy:", err)
 			os.Exit(1)
 		}
-		resp.Body.Close()
 		os.Exit(0)
 	}
 
@@ -159,14 +150,18 @@ func runServer(ctx context.Context, cfg config.Config) {
 	eventBus := events.New()
 	srv.SetEventBus(eventBus)
 
-	evaluator := poller.NewAlertEvaluator(db, connections.New(db, secretBox))
+	// Every background job shares the API's resolver. Its cached clients are
+	// dropped when a connection is edited or deleted; a job with a private
+	// resolver never hears about that and keeps talking to the old host —
+	// which, for the retention sweep, means deleting snapshots there.
+	evaluator := poller.NewAlertEvaluator(db, srv.Connections())
 	evaluator.SetBus(eventBus)
 	srv.SetAlertEvaluator(evaluator)
 
 	webhookDispatcher := notify.NewWebhookDispatcher(db, secretBox)
 	srv.SetWebhookDispatcher(webhookDispatcher)
 
-	digestScheduler := digest.NewScheduler(db, connections.New(db, secretBox))
+	digestScheduler := digest.NewScheduler(db, srv.Connections())
 	srv.SetDigestScheduler(digestScheduler)
 
 	if err := srv.BootstrapSettings(ctx, cfg.OIDC.Enabled, auth.OIDCConfig{
@@ -206,7 +201,8 @@ func runServer(ctx context.Context, cfg config.Config) {
 	// Snapshot retention sweep + orphaned-disk check — read-heavy and slower
 	// moving than the metric alert evaluator, so it runs on its own longer
 	// interval rather than sharing AlertPollInterval.
-	lifecycleEvaluator := poller.NewLifecycleEvaluator(db, connections.New(db, secretBox))
+	lifecycleEvaluator := poller.NewLifecycleEvaluator(db, srv.Connections())
+	lifecycleEvaluator.SetAlerts(evaluator)
 	runLoop(func(ctx context.Context) { lifecycleEvaluator.Run(ctx, lifecycleSweepInterval) })
 
 	runLoop(digestScheduler.Run)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -208,24 +209,27 @@ func acquireSessionSlot(w http.ResponseWriter) (release func(), ok bool) {
 	}
 }
 
-var upgrader = websocket.Upgrader{
-	ReadBufferSize:  8192,
-	WriteBufferSize: 8192,
+// upgradeWebSocket accepts a console WebSocket from Ferrum's own pages.
+func (s *Server) upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
+	upgrader := websocket.Upgrader{ReadBufferSize: 8192, WriteBufferSize: 8192, CheckOrigin: s.sameOriginWebSocket}
+	return upgrader.Upgrade(w, r, nil)
+}
+
+// sameOriginWebSocket compares Origin with the host the browser believes it
+// is talking to, exactly as originCheck does for REST: behind a proxy that
+// rewrites Host, comparing with r.Host refused every console while the rest
+// of the app worked.
+func (s *Server) sameOriginWebSocket(r *http.Request) bool {
 	// The console endpoint requires a single-use, short-lived session id
 	// minted by an authenticated REST call, so a cross-origin upgrade can't
 	// reach a console without that secret. Reject foreign origins anyway to
 	// keep the WebSocket same-origin like every other route.
-	CheckOrigin: func(r *http.Request) bool {
-		origin := r.Header.Get("Origin")
-		if origin == "" {
-			return true // non-browser clients (curl, tests)
-		}
-		u, err := url.Parse(origin)
-		if err != nil {
-			return false
-		}
-		return u.Host == r.Host
-	},
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true // non-browser clients (curl, tests)
+	}
+	u, err := url.Parse(origin)
+	return err == nil && strings.EqualFold(u.Host, s.requestHost(r))
 }
 
 // consoleWebSocket proxies a browser WebSocket to Proxmox's authenticated
@@ -266,7 +270,7 @@ func (s *Server) consoleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientConn, err := upgrader.Upgrade(w, r, nil)
+	clientConn, err := s.upgradeWebSocket(w, r)
 	if err != nil {
 		return
 	}

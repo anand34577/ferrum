@@ -65,12 +65,16 @@ func (s *Server) Handle(ctx context.Context, user *auth.User, body []byte) respo
 			Capabilities:    map[string]any{"tools": map[string]any{}},
 			ServerInfo:      serverInfo{Name: "ferrum", Version: "1.0.0"},
 		})
-	case "notifications/initialized", "ping":
+	case "ping":
+		// A request like any other: clients use it to check the connection
+		// is alive and treat a missing reply as a dead server.
+		return resultResponse(req.ID, map[string]any{})
+	case "notifications/initialized", "notifications/cancelled":
 		// Notifications carry no id and expect no response body; callers of
 		// Handle over HTTP should treat a nil-ID response as "204 No Content".
 		return response{JSONRPC: "2.0"}
 	case "tools/list":
-		return resultResponse(req.ID, toolsListResult{Tools: toolDefinitions})
+		return resultResponse(req.ID, toolsListResult{Tools: ToolDefinitions()})
 	case "tools/call":
 		return s.handleToolCall(ctx, user, req)
 	default:

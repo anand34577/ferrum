@@ -81,7 +81,7 @@ func lastUserMessageText(msgs []chatMessage) string {
 const offTopicRefusalMessage = "I'm scoped to Proxmox VE / Ferrum fleet management, so I can't help with general programming questions or code samples unrelated to your infrastructure. Ask me about nodes, guests, storage, backups, alerts, or anything else in your fleet instead."
 
 type chatMessage struct {
-	Role    string `json:"role"` // "system" | "user" | "assistant"
+	Role    string `json:"role"` // "user" | "assistant" — only the server writes "system" messages
 	Content string `json:"content"`
 }
 
@@ -106,6 +106,10 @@ type aiChatRequest struct {
 	// Anthropic's thinking.budget_tokens would be a third — add it if a
 	// native Anthropic provider ever lands.
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+
+	// ReadOnly keeps every tool that changes something away from the model
+	// for this message.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // thinkingEnabled maps the OpenAI-style effort levels onto the binary
@@ -318,6 +322,12 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "messages must not be empty")
 		return
 	}
+	for _, m := range req.Messages {
+		if m.Role != "user" && m.Role != "assistant" {
+			writeErrorMsg(w, http.StatusBadRequest, `each message's role must be "user" or "assistant"`)
+			return
+		}
+	}
 	if req.ReasoningEffort != "" && !validReasoningEfforts[req.ReasoningEffort] {
 		writeErrorMsg(w, http.StatusBadRequest, "reasoningEffort must be one of: minimal, low, medium, high")
 		return
@@ -359,9 +369,12 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 	// exceed 30s, so Router() exempts this route from the global timeout and
 	// we apply a generous bound of our own. r.Context() stays the parent, so
 	// a client disconnect (Stop) cancels the tool loop at any point.
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
-	defer cancel()
+	ctx, budget := newChatBudget(r.Context(), 4*time.Minute)
+	defer budget.stop()
 	user := userFromContext(r)
+	// Tools the caller couldn't use anyway are not worth offering: the model
+	// would only promise what then gets refused.
+	readOnly := req.ReadOnly || user == nil || !user.IsAdmin
 
 	clearWriteDeadline(w)
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -400,7 +413,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
-	tools := buildToolDefs()
+	tools := buildToolDefs(readOnly)
 	toolsSupported := true
 	var finalContent string
 	var finalAlreadyStreamed bool
@@ -433,10 +446,10 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 		allowLeakCheck := toolsSupported
 		respMsg, status, streamedLive, err := s.callChatCompletion(ctx, w, flusher, baseURL, apiKey, model, messages, reqTools, allowLeakCheck, req.ReasoningEffort, thinkingHint)
 		if err != nil {
-			if errors.Is(ctx.Err(), context.Canceled) {
+			if ctx.Err() != nil && !errors.Is(context.Cause(ctx), errChatBudget) {
 				return // real client disconnect — nothing left to report
 			}
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if errors.Is(context.Cause(ctx), errChatBudget) {
 				// Our own 4-minute ceiling fired, typically after several slow
 				// tool round-trips — was previously swallowed as a silent
 				// stream close, which the browser's fetch reader surfaced as
@@ -548,7 +561,10 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 			// to the persisted copy — args often carry credentials.
 			writeSSEJSON(w, flusher, toolCallEnvelope{ToolCall: &toolActivity{ID: id, Name: name, Args: redactSensitive(argsParsed)}})
 
-			resultText, isErr := s.mcp.CallTool(ctx, user, "chat", name, json.RawMessage(argsStr))
+			resultText, isErr := s.runChatTool(ctx, w, flusher, budget, user, readOnly, id, name, json.RawMessage(argsStr))
+			if ctx.Err() != nil && !errors.Is(context.Cause(ctx), errChatBudget) {
+				return // the user pressed Stop or closed the page
+			}
 			writeSSEJSON(w, flusher, toolResultEnvelope{ToolResult: &toolActivity{ID: id, Name: name, OK: !isErr, Result: truncateForDisplay(resultText)}})
 			lastToolRound = append(lastToolRound, toolRoundResult{name: name, result: resultText, isErr: isErr})
 
@@ -629,10 +645,13 @@ func looksLikeLeakedToolCall(content string) bool {
 
 // buildToolDefs converts the shared MCP tool catalog into the OpenAI
 // "tools" (function-calling) schema — one definition, two consumers.
-func buildToolDefs() []map[string]any {
+func buildToolDefs(readOnly bool) []map[string]any {
 	defs := mcp.ToolDefinitions()
 	out := make([]map[string]any, 0, len(defs))
 	for _, t := range defs {
+		if readOnly && !mcp.IsReadOnly(t.Name) {
+			continue
+		}
 		out = append(out, map[string]any{
 			"type": "function",
 			"function": map[string]any{

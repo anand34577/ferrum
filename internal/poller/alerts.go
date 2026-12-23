@@ -4,15 +4,11 @@ package poller
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/google/uuid"
 
 	"ferrum/internal/connections"
 	"ferrum/internal/events"
@@ -27,6 +23,7 @@ type rule struct {
 	ConnectionID *string
 	Threshold    float64
 	Severity     string
+	Duration     time.Duration // how long the condition must hold before alerting
 }
 
 // AlertEvaluator periodically polls every connection's cluster/resources and
@@ -41,11 +38,15 @@ type AlertEvaluator struct {
 	tickerMu sync.Mutex
 	ticker   *time.Ticker // nil until Run starts it; guarded so SetInterval (an HTTP handler goroutine) can reset it safely
 
-	// certCheckMu/lastCertCheck throttle the (network-heavy) per-node
-	// certificate fetch independently of the alert poll interval — see
-	// checkCertificateExpiry in certificates.go.
-	certCheckMu   sync.Mutex
-	lastCertCheck time.Time
+	// State carried from one poll to the next, touched only by the
+	// evaluating goroutine. All of it is keyed by connection id or by
+	// "<connection id>|<resource>", and is rebuilt after a restart.
+	certChecked   map[string]time.Time             // when each connection's certificates were last read
+	failedPolls   map[string]int                   // consecutive failed polls per connection
+	offlinePolls  map[string]int                   // consecutive polls a node was reported offline
+	breachSince   map[string]time.Time             // rule+resource -> when its value first crossed the limit
+	guests        map[string]map[string]guestTrack // connection -> guest -> last seen state
+	finishedTasks map[string]map[string]bool       // connection -> UPIDs already seen finished
 
 	// notifySem bounds concurrent notification deliveries (SMTP/Gotify)
 	// spawned from alert/connection-health events — without it, a large
@@ -55,7 +56,15 @@ type AlertEvaluator struct {
 }
 
 func NewAlertEvaluator(db *store.DB, conns *connections.Resolver) *AlertEvaluator {
-	return &AlertEvaluator{db: db, conns: conns, notifySem: make(chan struct{}, 8)}
+	return &AlertEvaluator{
+		db: db, conns: conns, notifySem: make(chan struct{}, 8),
+		certChecked:   map[string]time.Time{},
+		failedPolls:   map[string]int{},
+		offlinePolls:  map[string]int{},
+		breachSince:   map[string]time.Time{},
+		guests:        map[string]map[string]guestTrack{},
+		finishedTasks: map[string]map[string]bool{},
+	}
 }
 
 // SetNotifier attaches the Gotify/SMTP dispatcher — mirrors Server.SetOIDC:
@@ -134,6 +143,8 @@ func (e *AlertEvaluator) evaluateOnce(ctx context.Context) {
 	type fetched struct {
 		conn      connections.Info
 		resources []pve.ClusterResource
+		tasks     []pve.Task
+		tasksOK   bool
 		ok        bool
 		err       error
 	}
@@ -172,6 +183,14 @@ func (e *AlertEvaluator) evaluateOnce(ctx context.Context) {
 				return
 			}
 			results[i] = fetched{conn: conn, resources: resources, ok: true}
+			// Backup alerts and task events are extras: failing to read the
+			// task list must not cost the connection its other checks.
+			tasks, err := fetchClusterTasks(ctx, e.conns, conn.ID)
+			if err != nil {
+				slog.Warn("alert evaluator: reading recent tasks failed", "connectionId", conn.ID, "name", conn.Name, "error", err)
+				return
+			}
+			results[i].tasks, results[i].tasksOK = tasks, true
 		}(i, conn)
 	}
 	wg.Wait()
@@ -198,11 +217,18 @@ func (e *AlertEvaluator) evaluateOnce(ctx context.Context) {
 		}
 		if f.conn.Type == "pve" {
 			pveResources[f.conn.ID] = f.resources
+			e.trackGuests(f.conn, f.resources)
+			e.checkNodesOffline(ctx, f.conn, f.resources)
 			e.evaluateConnection(ctx, f.conn, f.resources, rules, seen)
+			if f.tasksOK {
+				e.trackTasks(f.conn, f.tasks)
+				e.checkBackups(ctx, f.conn, f.tasks)
+			}
 		}
 	}
 
 	e.reconcileMissing(ctx, rules, polled, seen)
+	e.resolveDeletedConnections(ctx)
 
 	// Certificate expiry and connection-staleness are surfaced through the
 	// same alert_rules/alert_instances tables as metric-threshold rules
@@ -230,6 +256,21 @@ func fetchClusterResources(ctx context.Context, conns *connections.Resolver, con
 	return resources, err
 }
 
+// fetchClusterTasks reads the cluster's recent task list, with the same
+// re-login handling as fetchClusterResources.
+func fetchClusterTasks(ctx context.Context, conns *connections.Resolver, connID string) ([]pve.Task, error) {
+	var tasks []pve.Task
+	err := conns.RetryOnUnauthorized(connID, func() error {
+		client, cerr := conns.ClientFor(ctx, connID)
+		if cerr != nil {
+			return cerr
+		}
+		tasks, cerr = client.ClusterTasks(ctx, 0)
+		return cerr
+	})
+	return tasks, err
+}
+
 // probePBS checks whether a PBS connection is reachable with the cheapest
 // authenticated call its client offers; the result is deliberately opaque —
 // only success/failure feeds connection health.
@@ -247,8 +288,14 @@ func probePBS(ctx context.Context, conns *connections.Resolver, connID string) e
 func (e *AlertEvaluator) evaluateConnection(ctx context.Context, conn connections.Info, resources []pve.ClusterResource, rules []rule, seen map[string]map[string]bool) {
 	for _, res := range resources {
 		values := map[string]float64{}
+		hold := "" // metric this poll can neither confirm nor clear
 		switch res.Type {
 		case "node":
+			if res.Status == "offline" {
+				// All its readings are 0, which would look like perfect
+				// health. checkNodesOffline has this one.
+				continue
+			}
 			values["node_cpu"] = res.CPU * 100
 			if res.MaxMem > 0 {
 				values["node_mem"] = float64(res.Mem) / float64(res.MaxMem) * 100
@@ -260,6 +307,19 @@ func (e *AlertEvaluator) evaluateConnection(ctx context.Context, conn connection
 			values["guest_cpu"] = res.CPU * 100
 			if res.MaxMem > 0 {
 				values["guest_mem"] = float64(res.Mem) / float64(res.MaxMem) * 100
+			}
+			if res.Template == 1 {
+				break
+			}
+			switch {
+			case res.Status == "running":
+				values["guest_stopped"] = 0
+			case res.Status == "stopped" && e.guests[conn.ID][res.ID].wentDown:
+				values["guest_stopped"] = 1
+			default:
+				// Stopped since before Ferrum started watching, or its node
+				// is offline. An alert already open stays open.
+				hold = "guest_stopped"
 			}
 		case "storage":
 			if res.MaxDisk > 0 {
@@ -274,7 +334,7 @@ func (e *AlertEvaluator) evaluateConnection(ctx context.Context, conn connection
 				continue
 			}
 			value, ok := values[ru.Metric]
-			if !ok {
+			if !ok && ru.Metric != hold {
 				continue
 			}
 			// Prefixed with the connection id: raw PVE resource ids (e.g.
@@ -286,18 +346,32 @@ func (e *AlertEvaluator) evaluateConnection(ctx context.Context, conn connection
 			}
 			seen[ru.ID][resourceID] = true
 
-			if value >= ru.Threshold {
-				name := res.Name
-				if name == "" {
-					name = res.Storage
-				}
-				if name == "" {
-					name = res.Node
-				}
-				e.upsertActive(ctx, ru, conn, resourceID, name, value)
-			} else {
-				e.resolveIfActive(ctx, ru.ID, resourceID)
+			if !ok {
+				continue
 			}
+
+			breachKey := ru.ID + "|" + resourceID
+			if value < ru.Threshold {
+				delete(e.breachSince, breachKey)
+				e.resolveIfActive(ctx, ru.ID, resourceID)
+				continue
+			}
+			since, breaching := e.breachSince[breachKey]
+			if !breaching {
+				since = time.Now()
+				e.breachSince[breachKey] = since
+			}
+			if time.Since(since) < ru.Duration {
+				continue
+			}
+			name := res.Name
+			if name == "" {
+				name = res.Storage
+			}
+			if name == "" {
+				name = res.Node
+			}
+			e.upsertActive(ctx, ru, conn, resourceID, name, value)
 		}
 	}
 }
@@ -327,8 +401,9 @@ func (e *AlertEvaluator) optedInEmails(ctx context.Context) []string {
 	return emails
 }
 
+// loadRules returns the enabled admin-defined threshold rules.
 func (e *AlertEvaluator) loadRules(ctx context.Context) ([]rule, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT id, metric, connection_id, threshold, severity FROM alert_rules WHERE enabled = 1`)
+	rows, err := e.db.QueryContext(ctx, `SELECT id, metric, connection_id, threshold, severity, duration_minutes FROM alert_rules WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -338,9 +413,17 @@ func (e *AlertEvaluator) loadRules(ctx context.Context) ([]rule, error) {
 	for rows.Next() {
 		var ru rule
 		var connID *string
-		if err := rows.Scan(&ru.ID, &ru.Metric, &connID, &ru.Threshold, &ru.Severity); err != nil {
+		var minutes int
+		if err := rows.Scan(&ru.ID, &ru.Metric, &connID, &ru.Threshold, &ru.Severity, &minutes); err != nil {
 			return nil, err
 		}
+		if IsSystemRule(ru.ID) {
+			// Not a threshold on a metric: each built-in check opens and
+			// closes its own alerts. Left in this list, reconcileMissing
+			// would find none of them "seen" and resolve them all.
+			continue
+		}
+		ru.Duration = time.Duration(minutes) * time.Minute
 		ru.ConnectionID = connID
 		rules = append(rules, ru)
 	}
@@ -387,6 +470,7 @@ func (e *AlertEvaluator) reconcileMissing(ctx context.Context, rules []rule, pol
 			if seen[ru.ID][inst.resourceID] {
 				continue // still present, handled by threshold evaluation
 			}
+			delete(e.breachSince, ru.ID+"|"+inst.resourceID)
 			now := time.Now().UTC().Format(time.RFC3339)
 			if _, err := e.db.ExecContext(ctx, `
 				UPDATE alert_instances SET status = 'resolved', resolved_at = ?, updated_at = ?, silenced_until = NULL
@@ -407,79 +491,14 @@ func (e *AlertEvaluator) reconcileMissing(ctx context.Context, rules []rule, pol
 }
 
 func (e *AlertEvaluator) upsertActive(ctx context.Context, ru rule, conn connections.Info, resourceID, resourceName string, value float64) {
-	now := time.Now().UTC().Format(time.RFC3339)
-	var existingID, existingStatus string
-	// isNew must be answered by ErrNoRows specifically: any other lookup
-	// error is unknown state, so the whole upsert is skipped rather than
-	// risking a spurious "alert triggered" notification for an existing row.
-	err := e.db.QueryRowContext(ctx, `SELECT id, status FROM alert_instances WHERE rule_id = ? AND resource_id = ?`, ru.ID, resourceID).Scan(&existingID, &existingStatus)
-	isNew := errors.Is(err, sql.ErrNoRows)
-	if err != nil && !isNew {
-		slog.Error("alert evaluator: checking for an existing instance failed", "rule", ru.ID, "resource", resourceID, "error", err)
-		return
+	message := fmt.Sprintf("%s on %s is at %.0f%% (threshold %.0f%%)", ru.Metric, conn.Name, value, ru.Threshold)
+	if ru.Metric == "guest_stopped" {
+		message = fmt.Sprintf("%s on %s was running and is now stopped", resourceName, conn.Name)
 	}
-	// The instance row is reused for the life of a (rule, resource) pair, so
-	// "the row exists" is not "this incident was already announced": a
-	// resolved alert that breaches again is a new incident. Treating only a
-	// missing row as new meant each alert notified exactly once, ever — the
-	// second CPU spike on a node flipped the row back to active in silence.
-	isNew = isNew || existingStatus == "resolved"
-
-	// Atomic upsert: the unique (rule_id, resource_id) constraint decides
-	// insert vs update in one statement, so a racing evaluator can't create
-	// duplicates. Silence is preserved across updates.
-	if _, err := e.db.ExecContext(ctx, `
-		INSERT INTO alert_instances (id, rule_id, connection_id, connection_name, resource_id, resource_name, metric, value, threshold, severity, status, triggered_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-		ON CONFLICT (rule_id, resource_id) DO UPDATE SET
-			value = excluded.value,
-			threshold = excluded.threshold,
-			severity = excluded.severity,
-			updated_at = excluded.updated_at,
-			connection_name = excluded.connection_name,
-			resource_name = excluded.resource_name,
-			triggered_at = CASE WHEN alert_instances.status = 'resolved' THEN excluded.triggered_at ELSE alert_instances.triggered_at END,
-			resolved_at = NULL,
-			status = CASE WHEN alert_instances.status = 'silenced' THEN 'silenced' ELSE 'active' END`,
-		uuid.NewString(), ru.ID, conn.ID, conn.Name, resourceID, resourceName, ru.Metric, value, ru.Threshold, ru.Severity, now, now,
-	); err != nil {
-		slog.Error("alert evaluator: persisting instance failed", "error", err)
-		return
-	}
-	if isNew {
-		slog.Warn("alert triggered", "rule", ru.Metric, "connection", conn.Name, "resource", resourceName, "value", value, "threshold", ru.Threshold, "severity", ru.Severity)
-		if e.bus != nil {
-			e.bus.Publish(events.Event{
-				Type:         events.TypeAlertTriggered,
-				ConnectionID: conn.ID,
-				ResourceID:   resourceID,
-				Payload: map[string]any{
-					"ruleId":         ru.ID,
-					"metric":         ru.Metric,
-					"connectionName": conn.Name,
-					"resourceName":   resourceName,
-					"value":          value,
-					"threshold":      ru.Threshold,
-					"severity":       ru.Severity,
-				},
-			})
-		}
-		if e.notifier != nil {
-			title := fmt.Sprintf("[%s] %s", strings.ToUpper(ru.Severity), resourceName)
-			message := fmt.Sprintf("%s on %s is at %.0f%% (threshold %.0f%%)", ru.Metric, conn.Name, value, ru.Threshold)
-			emails := e.optedInEmails(context.Background())
-			// Fire-and-forget on a background context, not ctx: ctx belongs
-			// to this poll tick and may already be near its deadline by the
-			// time an SMTP round trip would need it.
-			go func() {
-				e.notifySem <- struct{}{}
-				defer func() { <-e.notifySem }()
-				for _, err := range e.notifier.Notify(context.Background(), title, message, emails...) {
-					slog.Error("alert notification failed", "error", err)
-				}
-			}()
-		}
-	}
+	e.raiseAlert(ctx, alertInput{
+		RuleID: ru.ID, Metric: ru.Metric, Conn: conn, ResourceID: resourceID, ResourceName: resourceName,
+		Value: value, Threshold: ru.Threshold, Severity: ru.Severity, Message: message,
+	})
 }
 
 // ConnectionHealth is one row of connection_health — whether a configured
@@ -489,6 +508,7 @@ type ConnectionHealth struct {
 	ConnectionName string `json:"connectionName"`
 	Status         string `json:"status"` // "up" | "down"
 	LastError      string `json:"lastError,omitempty"`
+	Message        string `json:"message,omitempty"` // LastError in plain words
 	Since          string `json:"since"`
 	UpdatedAt      string `json:"updatedAt"`
 }
@@ -514,6 +534,7 @@ func (e *AlertEvaluator) ConnectionHealthList(ctx context.Context) ([]Connection
 		}
 		if lastError != nil {
 			h.LastError = *lastError
+			h.Message = connections.ExplainText(*lastError)
 		}
 		out = append(out, h)
 	}
@@ -542,6 +563,14 @@ func (e *AlertEvaluator) recordConnectionHealth(ctx context.Context, conn connec
 	var prevStatus string
 	hasPrev := e.db.QueryRowContext(ctx, `SELECT status FROM connection_health WHERE connection_id = ?`, conn.ID).Scan(&prevStatus) == nil
 	now := time.Now().UTC().Format(time.RFC3339)
+	if ok {
+		delete(e.failedPolls, conn.ID)
+	} else {
+		e.failedPolls[conn.ID]++
+		if hasPrev && prevStatus == "up" && e.failedPolls[conn.ID] < failedPollsBeforeDown {
+			return // a single lost poll; the next one decides
+		}
+	}
 	changed := !hasPrev || prevStatus != status
 
 	if changed {
@@ -581,25 +610,13 @@ func (e *AlertEvaluator) recordConnectionHealth(ctx context.Context, conn connec
 			Payload:      map[string]any{"connectionName": conn.Name, "status": status, "lastError": lastError},
 		})
 	}
-	if e.notifier == nil {
-		return
-	}
-	var title, message string
 	if status == "down" {
-		title = fmt.Sprintf("[CRITICAL] %s unreachable", conn.Name)
-		message = fmt.Sprintf("Ferrum can no longer reach %q. Last error: %s", conn.Name, lastError)
+		e.send(fmt.Sprintf("[CRITICAL] %s unreachable", conn.Name),
+			fmt.Sprintf("Ferrum can no longer reach %q. %s\n\nTechnical detail: %s", conn.Name, connections.Explain(fetchErr), lastError))
 	} else {
-		title = fmt.Sprintf("[RESOLVED] %s reachable again", conn.Name)
-		message = fmt.Sprintf("Ferrum has re-established contact with %q.", conn.Name)
+		e.send(fmt.Sprintf("[RESOLVED] %s reachable again", conn.Name),
+			fmt.Sprintf("Ferrum has re-established contact with %q.", conn.Name))
 	}
-	emails := e.optedInEmails(context.Background())
-	go func() {
-		e.notifySem <- struct{}{}
-		defer func() { <-e.notifySem }()
-		for _, err := range e.notifier.Notify(context.Background(), title, message, emails...) {
-			slog.Error("connection health notification failed", "error", err)
-		}
-	}()
 }
 
 func nullableString(s string) *string {
@@ -628,7 +645,7 @@ func (e *AlertEvaluator) expireSilences(ctx context.Context) {
 	}
 	type expired struct {
 		id, ruleID, connID, connName, resourceID, resourceName, metric, severity string
-		value, threshold                                                       float64
+		value, threshold                                                         float64
 	}
 	var due []expired
 	for rows.Next() {

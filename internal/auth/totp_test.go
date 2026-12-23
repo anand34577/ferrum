@@ -2,15 +2,14 @@ package auth
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/pquerna/otp/totp"
 
-	"ferrum/internal/config"
 	"ferrum/internal/secrets"
 	"ferrum/internal/store"
+	"ferrum/internal/store/storetest"
 )
 
 func bootstrapTestUser(t *testing.T, svc *Service) (userID string) {
@@ -26,12 +25,7 @@ func bootstrapTestUser(t *testing.T, svc *Service) (userID string) {
 // opened DB so tests can inspect what was actually persisted.
 func newTestServiceWithBox(t *testing.T, box *secrets.Box) (*Service, *store.DB) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
-	db, err := store.Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	return NewService(db, box), db
 }
 

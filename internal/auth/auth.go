@@ -130,6 +130,17 @@ func (s *Service) createUser(ctx context.Context, username, email, password stri
 	return &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin}, nil
 }
 
+// SetPassword stores a new password for an account.
+func (s *Service) SetPassword(ctx context.Context, userID, password string) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
+		string(hash), time.Now().UTC().Format(time.RFC3339), userID)
+	return err
+}
+
 // VerifyPassword checks username/password and returns the matching user
 // without creating a session — the caller decides whether a second TOTP
 // step is required (User.TOTPEnabled) before calling CreateSession.

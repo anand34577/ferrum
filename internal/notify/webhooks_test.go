@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,20 +15,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"ferrum/internal/config"
 	"ferrum/internal/events"
 	"ferrum/internal/secrets"
 	"ferrum/internal/store"
+	"ferrum/internal/store/storetest"
 )
 
 func openTestDB(t *testing.T) *store.DB {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
-	db, err := store.Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	return db
 }
 

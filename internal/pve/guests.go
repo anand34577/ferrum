@@ -177,6 +177,59 @@ func parseHardware(raw map[string]any) (disks []DiskDevice, nets []NetDevice) {
 	return disks, nets
 }
 
+// volumeKeyPrefixes are the config keys (each followed by a number, except
+// where noted) whose value starts with a storage volume the guest owns.
+// Wider than diskKeyPrefixes, which lists what the UI treats as an ordinary
+// disk: a VM's EFI variables and TPM state, and disks detached but not yet
+// deleted, belong to the guest just as much.
+var volumeKeyPrefixes = append([]string{"efidisk", "tpmstate", "unused"}, diskKeyPrefixes...)
+
+// Volumes lists every storage volume id ("storage:volume") this config
+// refers to, of any kind.
+func (g *GuestConfig) Volumes() []string {
+	var out []string
+	for key, v := range g.Raw {
+		value, ok := v.(string)
+		if !ok || !isVolumeKey(key) {
+			continue
+		}
+		volID, _, _ := strings.Cut(value, ",")
+		volID = strings.TrimPrefix(volID, "file=")
+		volID = strings.TrimPrefix(volID, "volume=")
+		if strings.Contains(volID, ":") {
+			out = append(out, volID)
+		}
+	}
+	return out
+}
+
+func isVolumeKey(key string) bool {
+	if key == "rootfs" || key == "vmstate" { // vmstate: RAM saved by a snapshot or hibernation
+		return true
+	}
+	for _, prefix := range volumeKeyPrefixes {
+		if rest, ok := strings.CutPrefix(key, prefix); ok {
+			if _, err := strconv.Atoi(rest); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SnapshotConfig is the guest's config as it was when a snapshot was taken.
+// A disk detached since then is still held by it.
+func (c *Client) SnapshotConfig(ctx context.Context, guestType, node string, vmid int, snapshot string) (*GuestConfig, error) {
+	var out struct {
+		Data map[string]any `json:"data"`
+	}
+	path := fmt.Sprintf("/nodes/%s/%s/%d/config?snapshot=%s", PathEscape(node), PathEscape(guestType), vmid, url.QueryEscape(snapshot))
+	if err := c.get(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	return &GuestConfig{Raw: out.Data}, nil
+}
+
 func (c *Client) GuestConfig(ctx context.Context, guestType, node string, vmid int) (*GuestConfig, error) {
 	var out struct {
 		Data map[string]any `json:"data"`
@@ -189,7 +242,7 @@ func (c *Client) GuestConfig(ctx context.Context, guestType, node string, vmid i
 		return nil, err
 	}
 	cfg := &GuestConfig{Raw: out.Data}
-	if v, ok := out.Data["name"].(string); ok {
+	if v, ok := out.Data[nameField(guestType)].(string); ok {
 		cfg.Name = v
 	}
 	if v, ok := out.Data["ostype"].(string); ok {
@@ -212,10 +265,29 @@ func (c *Client) GuestConfig(ctx context.Context, guestType, node string, vmid i
 	return cfg, nil
 }
 
+// nameField is the config key holding a guest's name: containers call it
+// "hostname", and PVE rejects "name" for them as an unknown parameter.
+func nameField(guestType string) string {
+	if guestType == "lxc" {
+		return "hostname"
+	}
+	return "name"
+}
+
 // UpdateGuestConfig applies a partial config change (cores/memory/name/tags/
 // notes/boot order etc). `set` is sent as-is — include only the fields you
 // want changed.
 func (c *Client) UpdateGuestConfig(ctx context.Context, guestType, node string, vmid int, set url.Values) (string, error) {
+	if name, ok := set["name"]; ok && guestType == "lxc" {
+		// Callers say "name" for either type; copied so theirs isn't changed.
+		translated := make(url.Values, len(set))
+		for k, v := range set {
+			translated[k] = v
+		}
+		delete(translated, "name")
+		translated[nameField(guestType)] = name
+		set = translated
+	}
 	path := fmt.Sprintf("/nodes/%s/%s/%d/config", PathEscape(node), PathEscape(guestType), vmid)
 	var out struct {
 		Data string `json:"data"`
@@ -241,7 +313,7 @@ type CloneOptions struct {
 func (c *Client) CloneGuest(ctx context.Context, guestType, node string, vmid int, opts CloneOptions) (string, error) {
 	form := url.Values{"newid": {strconv.Itoa(opts.NewID)}}
 	if opts.Name != "" {
-		form.Set("name", opts.Name)
+		form.Set(nameField(guestType), opts.Name)
 	}
 	if opts.TargetNode != "" {
 		form.Set("target", opts.TargetNode)

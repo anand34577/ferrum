@@ -22,7 +22,9 @@ type alertRuleDTO struct {
 	Threshold    float64 `json:"threshold"`
 	Severity     string  `json:"severity"`
 	Enabled      bool    `json:"enabled"`
-	CreatedAt    string  `json:"createdAt"`
+	// DurationMinutes is how long the condition must hold before alerting.
+	DurationMinutes int    `json:"durationMinutes"`
+	CreatedAt       string `json:"createdAt"`
 }
 
 func (s *Server) listAlertRules(w http.ResponseWriter, r *http.Request) {
@@ -32,8 +34,8 @@ func (s *Server) listAlertRules(w http.ResponseWriter, r *http.Request) {
 	// way a user-created rule does, but aren't meant to be edited or
 	// deleted from this admin-facing list.
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, name, metric, connection_id, threshold, severity, enabled, created_at
-		FROM alert_rules WHERE id NOT LIKE 'system-%' ORDER BY name`)
+		SELECT id, name, metric, connection_id, threshold, severity, enabled, duration_minutes, created_at
+		FROM alert_rules WHERE id NOT LIKE 'system-%' AND id NOT LIKE 'system.%' ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
@@ -44,7 +46,7 @@ func (s *Server) listAlertRules(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ru alertRuleDTO
 		var enabled int
-		if err := rows.Scan(&ru.ID, &ru.Name, &ru.Metric, &ru.ConnectionID, &ru.Threshold, &ru.Severity, &enabled, &ru.CreatedAt); err != nil {
+		if err := rows.Scan(&ru.ID, &ru.Name, &ru.Metric, &ru.ConnectionID, &ru.Threshold, &ru.Severity, &enabled, &ru.DurationMinutes, &ru.CreatedAt); err != nil {
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -60,6 +62,30 @@ type createAlertRuleRequest struct {
 	ConnectionID *string `json:"connectionId,omitempty"`
 	Threshold    float64 `json:"threshold"`
 	Severity     string  `json:"severity"`
+	// DurationMinutes: how long the condition must hold first; 0 alerts on
+	// the first reading over the limit.
+	DurationMinutes int `json:"durationMinutes"`
+}
+
+// maxAlertDurationMinutes (a day) keeps a typo from disabling a rule.
+const maxAlertDurationMinutes = 24 * 60
+
+// validate checks and normalizes the request, returning what's wrong with it.
+func (req *createAlertRuleRequest) validate() string {
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Metric == "guest_stopped" {
+		req.Threshold = 1 // a yes/no condition: there is no limit to choose
+	}
+	if req.Name == "" || !validMetrics[req.Metric] || req.Threshold <= 0 || req.Threshold > 100 {
+		return "name, a valid metric, and a threshold between 0 and 100 are required"
+	}
+	if req.DurationMinutes < 0 || req.DurationMinutes > maxAlertDurationMinutes {
+		return "durationMinutes must be between 0 and 1440 (24 hours)"
+	}
+	if req.Severity != "warning" && req.Severity != "critical" {
+		req.Severity = "warning"
+	}
+	return ""
 }
 
 // Same shape as create — the edit form is the create form pre-filled.
@@ -68,7 +94,7 @@ type updateAlertRuleRequest = createAlertRuleRequest
 var validMetrics = map[string]bool{
 	"node_cpu": true, "node_mem": true, "node_disk": true,
 	"guest_cpu": true, "guest_mem": true,
-	"storage_usage": true,
+	"storage_usage": true, "guest_stopped": true,
 }
 
 func (s *Server) createAlertRule(w http.ResponseWriter, r *http.Request) {
@@ -77,19 +103,16 @@ func (s *Server) createAlertRule(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Name == "" || !validMetrics[req.Metric] || req.Threshold <= 0 || req.Threshold > 100 {
-		writeErrorMsg(w, http.StatusBadRequest, "name, a valid metric, and a threshold between 0 and 100 are required")
+	if msg := req.validate(); msg != "" {
+		writeErrorMsg(w, http.StatusBadRequest, msg)
 		return
-	}
-	if req.Severity != "warning" && req.Severity != "critical" {
-		req.Severity = "warning"
 	}
 
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.ExecContext(r.Context(),
-		`INSERT INTO alert_rules (id, name, metric, connection_id, threshold, severity, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
-		id, req.Name, req.Metric, req.ConnectionID, req.Threshold, req.Severity, now,
+		`INSERT INTO alert_rules (id, name, metric, connection_id, threshold, severity, duration_minutes, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+		id, req.Name, req.Metric, req.ConnectionID, req.Threshold, req.Severity, req.DurationMinutes, now,
 	)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
@@ -101,7 +124,7 @@ func (s *Server) createAlertRule(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteAlertRule(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if strings.HasPrefix(id, "system-") {
+	if poller.IsSystemRule(id) {
 		writeErrorMsg(w, http.StatusBadRequest, "built-in alert rules can't be deleted")
 		return
 	}
@@ -123,7 +146,7 @@ func (s *Server) deleteAlertRule(w http.ResponseWriter, r *http.Request) {
 // rule's history position and any alert instances pointing at it.
 func (s *Server) updateAlertRule(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if strings.HasPrefix(id, "system-") {
+	if poller.IsSystemRule(id) {
 		writeErrorMsg(w, http.StatusBadRequest, "built-in alert rules can't be edited")
 		return
 	}
@@ -132,16 +155,13 @@ func (s *Server) updateAlertRule(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Name == "" || !validMetrics[req.Metric] || req.Threshold <= 0 || req.Threshold > 100 {
-		writeErrorMsg(w, http.StatusBadRequest, "name, a valid metric, and a threshold between 0 and 100 are required")
+	if msg := req.validate(); msg != "" {
+		writeErrorMsg(w, http.StatusBadRequest, msg)
 		return
 	}
-	if req.Severity != "warning" && req.Severity != "critical" {
-		req.Severity = "warning"
-	}
 	res, err := s.db.ExecContext(r.Context(),
-		`UPDATE alert_rules SET name = ?, metric = ?, connection_id = ?, threshold = ?, severity = ? WHERE id = ?`,
-		req.Name, req.Metric, req.ConnectionID, req.Threshold, req.Severity, id)
+		`UPDATE alert_rules SET name = ?, metric = ?, connection_id = ?, threshold = ?, severity = ?, duration_minutes = ? WHERE id = ?`,
+		req.Name, req.Metric, req.ConnectionID, req.Threshold, req.Severity, req.DurationMinutes, id)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return

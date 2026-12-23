@@ -355,8 +355,27 @@ func toolListAlerts(ctx context.Context, s *Server, _ *auth.User, _ json.RawMess
 // Assistant's function-calling loop (internal/api/ai_chat.go) advertises
 // these same tools to the LLM instead of maintaining a second definition.
 func ToolDefinitions() []Tool {
-	return toolDefinitions
+	out := make([]Tool, len(toolDefinitions))
+	for i, t := range toolDefinitions {
+		readOnly := IsReadOnly(t.Name)
+		t.Annotations = &toolHints{ReadOnly: readOnly, Destructive: !readOnly}
+		out[i] = t
+	}
+	return out
 }
+
+// lookOnlyTools are the tools that only look. It is a list of what is known
+// to be safe: a tool added without being named here counts as changing
+// things, and the AI Assistant asks before running it.
+var lookOnlyTools = map[string]bool{
+	"list_connections": true, "list_nodes": true, "get_node_status": true,
+	"list_guests": true, "get_guest_status": true, "list_alerts": true,
+	"cluster_status": true, "list_storage": true, "list_pools": true,
+	"list_snapshots": true,
+}
+
+// IsReadOnly reports whether a tool only reads.
+func IsReadOnly(name string) bool { return lookOnlyTools[name] }
 
 // CallTool executes one tool by name and flattens the result to plain text
 // plus an error flag — used by the AI Assistant's function-calling loop

@@ -44,7 +44,7 @@ func (s *Server) globalSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections WHERE type = 'pve' ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
@@ -71,14 +71,13 @@ func (s *Server) globalSearch(w http.ResponseWriter, r *http.Request) {
 		go func(i int, c conn) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			client, err := s.clientFor(r.Context(), c.ID)
-			if err != nil {
-				return // unreachable connection: contributes no results
-			}
-			resources, err := client.ClusterResources(r.Context())
+			// A connection that can't answer contributes nothing; it must
+			// not fail, or hold up, the others.
+			live, err := s.fleetResources(r.Context(), c.ID, fleetWait)
 			if err != nil {
 				return
 			}
+			resources := live.value
 			resultsByConn[i] = matchResources(c.ID, c.Name, resources, q)
 		}(i, c)
 	}

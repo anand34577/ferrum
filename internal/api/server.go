@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"math"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -39,7 +39,7 @@ type Server struct {
 	connections *connections.Resolver
 	mcp         *mcp.Server
 	options     ServerOptions
-	webFS       fs.FS
+	web         *webAssets // nil until SetWebFS is called
 
 	oidcMu sync.RWMutex
 	oidc   *auth.OIDCClient // nil when SSO isn't configured; guarded because the settings UI can replace it at any time
@@ -57,8 +57,12 @@ type Server struct {
 	corsMu      sync.RWMutex
 	corsOrigins []string // admin-configured CORS allow-list (system_settings.cors_allowed_origins); nil/empty means CORS stays off
 
-	logins      *loginLimiter
-	aiChatLimit *requestLimiter
+	logins     *loginLimiter // per account: address + username, and password confirmations
+	loginsByIP *loginLimiter // per address, whatever the username
+	fleet      *fleetCache
+
+	auditFailures atomic.Int64 // audit entries lost since start — see auditEntry
+	aiChatLimit   *requestLimiter
 }
 
 // SetCORSOrigins swaps in the live CORS allow-list, applied by
@@ -166,8 +170,11 @@ func New(db *store.DB, authSvc *auth.Service, secretBox *secrets.Box, opts Serve
 		connections: resolver,
 		notify:      notify.New(notify.Settings{}),
 		logins:      newLoginLimiter(),
+		loginsByIP:  newLoginLimiter(),
+		fleet:       newFleetCache(),
 		aiChatLimit: newRequestLimiter(aiChatMaxPerMinute, time.Minute),
 	}
+	s.loginsByIP.SetPolicy(loginMaxFailuresPerIP, loginWindow)
 	s.mcp = mcp.New(resolver, db,
 		func(ctx context.Context, userID, action, category, target string) {
 			s.auditEntry(ctx, userID, action, category, target, "mcp")
@@ -175,6 +182,12 @@ func New(db *store.DB, authSvc *auth.Service, secretBox *secrets.Box, opts Serve
 		s.recordToolCall,
 	)
 	return s
+}
+
+// Connections is the server's connection resolver. Background jobs must use
+// this one rather than their own — see cmd/ferrum/main.go.
+func (s *Server) Connections() *connections.Resolver {
+	return s.connections
 }
 
 // cookieSecure reports whether the session cookie for this request should
@@ -256,13 +269,18 @@ func (s *Server) Router() http.Handler {
 				// their own, no admin required.
 				r.Get("/me/preferences", s.getPreferences)
 				r.Put("/me/preferences", s.putPreferences)
+				r.With(s.requireSession).Post("/me/password", s.changeMyPassword)
 				r.Route("/2fa", func(r chi.Router) {
+					r.Use(s.requireSession)
 					r.Get("/status", s.totpStatus)
 					r.Post("/enroll", s.totpEnroll)
 					r.Post("/confirm", s.totpConfirm)
 					r.Post("/disable", s.totpDisable)
 				})
 				r.Route("/apikeys", func(r chi.Router) {
+					// A key that could mint keys would outlive its own
+					// expiry and revocation.
+					r.Use(s.requireSession)
 					r.Get("/", s.listAPIKeys)
 					r.Post("/", s.createAPIKey)
 					r.Delete("/{id}", s.revokeAPIKey)
@@ -285,6 +303,7 @@ func (s *Server) Router() http.Handler {
 				r.Post("/test", s.testConnection)
 
 				r.Route("/{id}", func(r chi.Router) {
+					r.Use(s.refreshFleetAfterChange)
 					r.Put("/", s.updateConnection)
 					r.Delete("/", s.deleteConnection)
 
@@ -403,7 +422,7 @@ func (s *Server) Router() http.Handler {
 						r.Post("/stopall", s.stopAllGuests)
 						r.Post("/shell", s.openNodeShell)
 						r.Get("/network", s.nodeNetwork)
-						r.Get("/syslog", s.nodeSyslog)
+						r.With(s.requireAdmin).Get("/syslog", s.nodeSyslog)
 						r.With(s.requireAdmin).Get("/journal", s.nodeJournal)
 						r.Get("/services", s.nodeServices)
 						r.Get("/services/{service}/state", s.nodeServiceState)
@@ -650,6 +669,7 @@ func (s *Server) Router() http.Handler {
 				r.Route("/{id}", func(r chi.Router) {
 					r.Put("/", s.updateUser)
 					r.Delete("/", s.deleteUser)
+					r.Delete("/2fa", s.adminResetTOTP)
 					r.Route("/sessions", func(r chi.Router) {
 						r.Get("/", s.listUserSessions)
 						r.Delete("/", s.revokeUserSessions)
@@ -661,6 +681,8 @@ func (s *Server) Router() http.Handler {
 				r.Use(s.requireAdmin)
 				r.Get("/roles", s.listRoles)
 				r.Get("/audit", s.auditLog)
+				r.Get("/apikeys", s.adminListAPIKeys)
+				r.Delete("/apikeys/{id}", s.adminRevokeAPIKey)
 
 				r.Route("/settings", func(r chi.Router) {
 					r.Get("/oidc", s.getOIDCSettings)
@@ -702,6 +724,7 @@ func (s *Server) Router() http.Handler {
 			r.Route("/ai", func(r chi.Router) {
 				r.Get("/providers", s.listUsableAIProviders)
 				r.With(s.rateLimitAIChat).Post("/chat", s.aiChat)
+				r.Post("/approvals/{approvalId}", s.answerToolApproval)
 				r.Get("/activity", s.aiActivity)
 			})
 			// Compatibility: the frontend calls /roles and /audit directly;
@@ -713,6 +736,7 @@ func (s *Server) Router() http.Handler {
 			r.Route("/audit", func(r chi.Router) {
 				r.Use(s.requireAdmin)
 				r.Get("/", s.auditLog)
+				r.Get("/status", s.auditStatus)
 			})
 
 			r.Route("/alert-rules", func(r chi.Router) {
@@ -861,11 +885,34 @@ func bearerAPIKey(r *http.Request) string {
 func (s *Server) requireTOTPEnrolled(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := userFromContext(r)
-		if s.getRequire2FAAdmins() && u != nil && u.IsAdmin && !u.TOTPEnabled {
+		if s.blockedByTOTPPolicy(u) {
 			writeErrorCode(w, http.StatusForbidden, "totp_required", "your administrator requires two-factor authentication — enable it on your profile to continue")
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// blockedByTOTPPolicy is the "require 2FA for admins" rule itself, shared by
+// every way in: the REST API and the MCP endpoint.
+func (s *Server) blockedByTOTPPolicy(u *auth.User) bool {
+	return s.getRequire2FAAdmins() && u != nil && u.IsAdmin && !u.TOTPEnabled
+}
+
+// requireSession refuses API keys: for managing an account's own
+// credentials, being signed in at a browser is the point.
+func (s *Server) requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := currentSessionToken(r)
+		if token != "" {
+			// requireAuth may have fallen back to a key sent alongside a
+			// dead cookie, so the cookie has to stand on its own.
+			if u, err := s.auth.Authenticate(r.Context(), token); err == nil && u.ID == userFromContext(r).ID {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+		writeErrorCode(w, http.StatusForbidden, "session_required", "sign in to Ferrum in a browser to do this — API keys can't manage account credentials")
 	})
 }
 
@@ -1090,8 +1137,9 @@ func userFromContext(r *http.Request) *auth.User {
 	return u
 }
 
-// audit records a best-effort audit log entry; failures are swallowed since
-// auditing must never block the primary action.
+// audit records an audit log entry. A failure doesn't fail the request — the
+// action has already been carried out — but it is logged and counted, and the
+// Audit Log page says so.
 func (s *Server) audit(r *http.Request, action, category, target string) {
 	u := userFromContext(r)
 	var userID string
@@ -1109,11 +1157,19 @@ func (s *Server) auditEntry(ctx context.Context, userID, action, category, targe
 	if userID != "" {
 		userIDCol = &userID
 	}
-	_, _ = s.db.ExecContext(ctx,
+	// The action already happened; the caller hanging up must not lose the
+	// record of it.
+	_, err := s.db.ExecContext(context.WithoutCancel(ctx),
 		`INSERT INTO audit_log (id, user_id, action, category, target, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		uuid.NewString(), userIDCol, action, category, target, ip, time.Now().UTC().Format(time.RFC3339),
+		uuid.NewString(), userIDCol, action, category, truncate(target, maxAuditTargetLen), ip, time.Now().UTC().Format(time.RFC3339),
 	)
+	if err != nil {
+		s.auditFailures.Add(1)
+		slog.Error("audit entry could not be saved", "action", action, "category", category, "target", truncate(target, maxAuditTargetLen), "userId", userID, "ip", ip, "error", err)
+	}
 }
+
+const maxAuditTargetLen = 256
 
 // --- JSON helpers ---
 
@@ -1144,8 +1200,21 @@ func (s *Server) writeError(w http.ResponseWriter, status int, err error) {
 		s.writeUpstreamError(w, status, pbsErr.StatusCode, pbsErr.Message(), err)
 		return
 	}
+	switch {
+	case errors.Is(err, connections.ErrNotFound):
+		writeErrorMsg(w, http.StatusNotFound, "connection not found")
+		return
+	case errors.Is(err, connections.ErrWrongType):
+		writeErrorMsg(w, http.StatusBadRequest, connections.Explain(err))
+		return
+	}
 	if status >= 500 {
 		slog.Error("request failed", "status", status, "error", err)
+		if status == http.StatusBadGateway {
+			// Handlers use 502 for one thing: Proxmox couldn't be reached.
+			writeErrorMsg(w, status, connections.Explain(err))
+			return
+		}
 		writeErrorMsg(w, status, "internal server error")
 		return
 	}
@@ -1169,6 +1238,16 @@ func (s *Server) writeUpstreamError(w http.ResponseWriter, status, upstreamStatu
 		return
 	}
 	writeErrorMsg(w, upstreamStatus, upstreamMsg)
+}
+
+// upstreamMessage is what to tell a user about a failed Proxmox call when it
+// is reported inside a larger response rather than as the response itself.
+func upstreamMessage(err error) string {
+	var pveErr *pve.StatusError
+	if errors.As(err, &pveErr) && pveErr.StatusCode >= 400 && pveErr.StatusCode < 500 && pveErr.StatusCode != http.StatusUnauthorized {
+		return pveErr.Message()
+	}
+	return connections.Explain(err)
 }
 
 func writeErrorMsg(w http.ResponseWriter, status int, msg string) {

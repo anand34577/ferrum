@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"ferrum/internal/auth"
-	"ferrum/internal/config"
 	"ferrum/internal/secrets"
 	"ferrum/internal/store"
+	"ferrum/internal/store/storetest"
 )
 
 // --- harness ---
@@ -25,12 +24,7 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
-	db, err := store.Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 
 	box, err := secrets.New("test-secret-that-is-long-enough")
 	if err != nil {

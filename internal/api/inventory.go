@@ -2,20 +2,26 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
 
 	"github.com/go-chi/chi/v5"
 
+	"ferrum/internal/connections"
+	"ferrum/internal/pbs"
 	"ferrum/internal/pve"
 )
 
 type connectionInventory struct {
 	ConnectionID string                `json:"connectionId"`
 	Name         string                `json:"name"`
+	Type         string                `json:"type"` // "pve" | "pbs" — a Backup Server has no resources to list
 	Online       bool                  `json:"online"`
-	Error        string                `json:"error,omitempty"`
+	Error        string                `json:"error,omitempty"`       // what happened, in plain words
+	ErrorDetail  string                `json:"errorDetail,omitempty"` // the original error
+	Slow         bool                  `json:"slow,omitempty"`        // no answer yet; Resources, if any, are the previous ones
 	Resources    []pve.ClusterResource `json:"resources,omitempty"`
 }
 
@@ -24,16 +30,16 @@ type connectionInventory struct {
 // connection does not fail the whole request — it's reported inline so the
 // UI can show it as offline instead of blanking the page.
 func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM connections ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name, type FROM connections ORDER BY name`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	type conn struct{ ID, Name string }
+	type conn struct{ ID, Name, Type string }
 	var conns []conn
 	for rows.Next() {
 		var c conn
-		if err := rows.Scan(&c.ID, &c.Name); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type); err != nil {
 			rows.Close()
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
@@ -53,7 +59,7 @@ func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
 		go func(i int, c conn) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			out[i] = s.buildInventoryEntry(r.Context(), c.ID, c.Name)
+			out[i] = s.buildInventoryEntry(r.Context(), c.ID, c.Name, c.Type)
 		}(i, c)
 	}
 	wg.Wait()
@@ -61,22 +67,28 @@ func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) buildInventoryEntry(ctx context.Context, id, name string) connectionInventory {
-	entry := connectionInventory{ConnectionID: id, Name: name}
-	client, err := s.clientFor(ctx, id)
-	if err != nil {
-		slog.Warn("connection unreachable", "connectionId", id, "name", name, "error", err)
-		entry.Error = err.Error()
-		return entry
+func (s *Server) buildInventoryEntry(ctx context.Context, id, name, connType string) connectionInventory {
+	entry := connectionInventory{ConnectionID: id, Name: name, Type: connType}
+	var err error
+	if connType == "pbs" {
+		var res fleetResult[[]pbs.Datastore]
+		res, err = s.fleetDatastores(ctx, id, fleetWait)
+		entry.Slow = res.stale
+	} else {
+		var res fleetResult[[]pve.ClusterResource]
+		res, err = s.fleetResources(ctx, id, fleetWait)
+		entry.Resources, entry.Slow = res.value, res.stale
 	}
-	resources, err := client.ClusterResources(ctx)
 	if err != nil {
-		slog.Warn("cluster/resources call failed", "connectionId", id, "name", name, "error", err)
-		entry.Error = err.Error()
+		if !errors.Is(err, connections.ErrSlow) {
+			slog.Warn("connection unreachable", "connectionId", id, "name", name, "error", err)
+		}
+		entry.Slow = errors.Is(err, connections.ErrSlow)
+		entry.Resources = nil
+		entry.Error, entry.ErrorDetail = connections.Explain(err), err.Error()
 		return entry
 	}
 	entry.Online = true
-	entry.Resources = resources
 	return entry
 }
 
