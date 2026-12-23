@@ -250,7 +250,7 @@ export function DataTable<T>({
                           // sets text-transform: none on <button>, so the header
                           // cell's own uppercase never reached sortable labels and
                           // "Name" sat next to "SCOPE" in the same row.
-                          className="flex items-center gap-1.5 uppercase transition-colors hover:text-[var(--text)]"
+                          className="flex min-h-6 items-center gap-1.5 uppercase transition-colors hover:text-[var(--text)]"
                           onClick={header.column.getToggleSortingHandler()}
                           aria-label={`${String(header.column.columnDef.header)}: activate to sort${
                             sorted === "asc" ? ", currently ascending" : sorted === "desc" ? ", currently descending" : ""
@@ -320,7 +320,8 @@ export function DataTable<T>({
             {!loading && rows.length === 0 && (
               <tr>
                 <td colSpan={columns.length + (selection ? 1 : 0)} className="px-3.5 py-12 text-center text-sm text-[var(--text-muted)]">
-                  {emptyMessage}
+                  {/* Stays within the screen when the table is wider than it. */}
+                  <div className="sticky left-3.5 max-w-[calc(100vw-7rem)]">{emptyMessage}</div>
                 </td>
               </tr>
             )}

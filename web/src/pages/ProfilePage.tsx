@@ -4,6 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { ApiKeysCard } from "@/components/profile/ApiKeysCard"
 import { McpIntegrationCard } from "@/components/profile/McpIntegrationCard"
+import { PasswordCard } from "@/components/profile/PasswordCard"
 import { SessionsCard } from "@/components/profile/SessionsCard"
 import { AppearanceCard } from "@/components/settings/AppearanceCard"
 import { Badge } from "@/components/ui/badge"
@@ -206,8 +207,7 @@ export function ProfilePage() {
         icon={UserRound}
       />
 
-      <AppearanceCard />
-      <PersonalPreferencesCard />
+      <PasswordCard />
 
       <Card>
         <CardHeader>
@@ -347,6 +347,8 @@ export function ProfilePage() {
       <SessionsCard />
       <ApiKeysCard />
       <McpIntegrationCard />
+      <PersonalPreferencesCard />
+      <AppearanceCard />
     </div>
   )
 }

@@ -28,7 +28,7 @@ export function Sparkline({ data, color = "var(--chart-1)", height = 30, variant
     // rather than announce an unlabeled chart.
     <div className="pointer-events-none" style={{ height }} aria-hidden="true">
       <ResponsiveContainer width="100%" height="100%">
-        <Chart data={rows} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+        <Chart accessibilityLayer={false} data={rows} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
           {variant === "area" && (
             <defs>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">

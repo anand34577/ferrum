@@ -2,10 +2,12 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import type { ColumnDef } from "@tanstack/react-table"
 import { Bot, CheckCircle2, ClipboardList, XCircle } from "lucide-react"
 import { useMemo, useState } from "react"
+import { Link } from "react-router-dom"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { DataTable } from "@/components/ui/data-table"
 import { ErrorState } from "@/components/ui/error-state"
+import { FormError } from "@/components/ui/form-error"
 import { MultiSelect } from "@/components/ui/multi-select"
 import { PageHeader } from "@/components/ui/page-header"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -44,6 +46,7 @@ export function AuditPage() {
           void queryClient.invalidateQueries({ queryKey: ["admin", "ai", "activity"] })
         }}
       />
+      <AuditStatusNote />
       <Tabs defaultValue="audit">
         <TabsList>
           <TabsTrigger value="audit">General audit log</TabsTrigger>
@@ -53,6 +56,31 @@ export function AuditPage() {
         <TabsContent value="ai"><AIActivityLog /></TabsContent>
       </Tabs>
     </div>
+  )
+}
+
+/** Says how far back the log goes — and, if entries were lost, that it is
+ * incomplete. An audit log that silently misses entries is worse than none. */
+function AuditStatusNote() {
+  const { data } = useQuery({
+    queryKey: ["audit", "status"],
+    queryFn: () => api.get<{ writeFailures: number; retentionDays: number }>("/audit/status"),
+  })
+  if (!data) return null
+  return (
+    <>
+      {data.writeFailures > 0 && (
+        <FormError
+          message={`${data.writeFailures} ${data.writeFailures === 1 ? "entry" : "entries"} could not be saved since Ferrum started, so this log is incomplete. The server's own log has them, along with the reason.`}
+        />
+      )}
+      <p className="text-xs text-[var(--text-muted)]">
+        Entries are kept for {data.retentionDays} days.{" "}
+        <Link to="/settings#system" className="underline underline-offset-2 hover:text-[var(--text)]">
+          Change
+        </Link>
+      </p>
+    </>
   )
 }
 

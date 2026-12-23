@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Timestamp } from "@/components/ui/timestamp"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type AlertInstance, type AlertRule, type ConnectionHealth, type ConnectionInventory } from "@/lib/api"
-import { alertUrl, formatAlertValue, formatTimeLeft } from "@/lib/utils"
+import { ALERT_METRIC_LABELS, alertUrl, formatAlertValue, formatTimeLeft } from "@/lib/utils"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 /** How long ago `since` was, as a short "3h 12m" style duration — connection
@@ -35,23 +35,24 @@ function ageFrom(iso: string): string {
   return `${days}d ${hours % 24}h`
 }
 
-const METRIC_LABELS: Record<string, string> = {
-  node_cpu: "Node CPU %",
-  node_mem: "Node Memory %",
-  node_disk: "Node Disk %",
-  guest_cpu: "Guest CPU %",
-  guest_mem: "Guest Memory %",
-  storage_usage: "Storage Pool Usage %",
-  cert_expiry: "Certificate expiry",
-  connection_stale: "Connection unreachable",
-  storage_orphan_disk: "Orphaned volume",
-}
 
-// Metrics the rule API actually accepts (validMetrics server-side) — every
-// one is a 0-100 percentage. The form used to offer the built-in system
-// metrics too (certificate expiry, connection staleness, orphaned volumes),
-// which the API rejects with a 400.
-const RULE_METRICS = ["node_cpu", "node_mem", "node_disk", "guest_cpu", "guest_mem", "storage_usage"] as const
+// Metrics the rule API accepts (validMetrics server-side). All but
+// guest_stopped are 0-100 percentages; that one has no threshold to set. The
+// built-in checks (certificates, unreachable hosts, offline nodes, failed
+// backups, orphaned volumes) always run and aren't rules.
+const RULE_METRICS = ["node_cpu", "node_mem", "node_disk", "guest_cpu", "guest_mem", "guest_stopped", "storage_usage"] as const
+
+const DURATION_CHOICES = [
+  { minutes: 0, label: "Immediately" },
+  { minutes: 5, label: "After 5 minutes" },
+  { minutes: 15, label: "After 15 minutes" },
+  { minutes: 30, label: "After 30 minutes" },
+  { minutes: 60, label: "After 1 hour" },
+]
+
+function ruleDurationLabel(minutes: number): string {
+  return DURATION_CHOICES.find((d) => d.minutes === minutes)?.label ?? `After ${minutes} minutes`
+}
 
 // Mirrors maxSilenceMinutes (30 days) in internal/api/alerts.go.
 const SILENCE_CHOICES = [
@@ -67,10 +68,18 @@ interface RuleFormState {
   metric: string
   connectionId: string
   threshold: string
+  durationMinutes: number
   severity: string
 }
 
-const EMPTY_RULE_FORM: RuleFormState = { name: "", metric: "node_cpu", connectionId: "", threshold: "90", severity: "warning" }
+const EMPTY_RULE_FORM: RuleFormState = { name: "", metric: "node_cpu", connectionId: "", threshold: "90", durationMinutes: 5, severity: "warning" }
+
+/** Stands in for "all healthy" while some hosts can't be checked at all. */
+function downConnectionsText(health: ConnectionHealth[] | undefined): string | undefined {
+  const down = (health ?? []).filter((h) => h.status === "down").length
+  if (down === 0) return undefined
+  return `No active alerts from the hosts Ferrum can reach. ${down} connection${down === 1 ? " is" : "s are"} unreachable and can't be checked.`
+}
 
 export function AlertsPage() {
   const queryClient = useQueryClient()
@@ -101,6 +110,8 @@ export function AlertsPage() {
     queryFn: () => api.get<ConnectionHealth[]>("/connection-health"),
     refetchInterval: 30_000,
   })
+  // "Healthy" is only true if Ferrum could actually look.
+  const cannotSee = downConnectionsText(healthQuery.data)
   const downConnections = (healthQuery.data ?? []).filter((h) => h.status === "down")
   const { data: inventory } = useQuery({ queryKey: ["inventory"], queryFn: () => api.get<ConnectionInventory[]>("/inventory/") })
 
@@ -143,7 +154,8 @@ export function AlertsPage() {
         name: form.name,
         metric: form.metric,
         connectionId: form.connectionId || undefined,
-        threshold: Number(form.threshold),
+        threshold: form.metric === "guest_stopped" ? 1 : Number(form.threshold),
+        durationMinutes: form.durationMinutes,
         severity: form.severity,
       }),
     onSuccess: () => {
@@ -161,7 +173,8 @@ export function AlertsPage() {
         name: form.name,
         metric: form.metric,
         connectionId: form.connectionId || undefined,
-        threshold: Number(form.threshold),
+        threshold: form.metric === "guest_stopped" ? 1 : Number(form.threshold),
+        durationMinutes: form.durationMinutes,
         severity: form.severity,
       }),
     onSuccess: () => {
@@ -197,7 +210,8 @@ export function AlertsPage() {
       name: rule.name,
       metric: rule.metric,
       connectionId: rule.connectionId ?? "",
-      threshold: String(rule.threshold),
+      threshold: rule.metric === "guest_stopped" ? "90" : String(rule.threshold),
+      durationMinutes: rule.durationMinutes ?? 0,
       severity: rule.severity,
     })
     setShowForm(true)
@@ -215,7 +229,8 @@ export function AlertsPage() {
   const totalActive = (summaryQuery.data?.critical ?? 0) + (summaryQuery.data?.warning ?? 0)
 
   const thresholdNum = Number(form.threshold)
-  const thresholdInvalid = form.threshold.trim() === "" || !Number.isFinite(thresholdNum) || thresholdNum <= 0 || thresholdNum > 100
+  const needsThreshold = form.metric !== "guest_stopped"
+  const thresholdInvalid = needsThreshold && (form.threshold.trim() === "" || !Number.isFinite(thresholdNum) || thresholdNum <= 0 || thresholdNum > 100)
   const ruleFormInvalid = !form.name.trim() || thresholdInvalid
 
   const alertColumns = useMemo<ColumnDef<AlertInstance>[]>(
@@ -235,7 +250,7 @@ export function AlertsPage() {
         ),
       },
       { accessorKey: "connectionName", header: "Connection", meta: { hideBelowMd: true } },
-      { accessorKey: "metric", header: "Metric", cell: (c) => METRIC_LABELS[c.getValue<string>()] ?? c.getValue<string>() },
+      { accessorKey: "metric", header: "Metric", cell: (c) => ALERT_METRIC_LABELS[c.getValue<string>()] ?? c.getValue<string>() },
       {
         id: "value",
         header: "Value",
@@ -261,6 +276,7 @@ export function AlertsPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
+                adminOnly
                 size="sm"
                 variant="ghost"
                 loading={silencingId === c.row.original.id}
@@ -298,7 +314,7 @@ export function AlertsPage() {
       },
       { accessorKey: "resourceName", header: "Resource" },
       { accessorKey: "connectionName", header: "Connection", meta: { hideBelowMd: true } },
-      { accessorKey: "metric", header: "Metric", cell: (c) => METRIC_LABELS[c.getValue<string>()] ?? c.getValue<string>() },
+      { accessorKey: "metric", header: "Metric", cell: (c) => ALERT_METRIC_LABELS[c.getValue<string>()] ?? c.getValue<string>() },
       {
         accessorKey: "silencedUntil",
         header: "Returns",
@@ -318,6 +334,7 @@ export function AlertsPage() {
         header: "",
         cell: (c) => (
           <Button
+            adminOnly
             size="sm"
             variant="ghost"
             loading={unsilencingId === c.row.original.id}
@@ -336,11 +353,17 @@ export function AlertsPage() {
   const ruleColumns = useMemo<ColumnDef<AlertRule>[]>(
     () => [
       { accessorKey: "name", header: "Name" },
-      { accessorKey: "metric", header: "Metric", cell: (c) => METRIC_LABELS[c.getValue<string>()] ?? c.getValue<string>() },
+      { accessorKey: "metric", header: "Metric", cell: (c) => ALERT_METRIC_LABELS[c.getValue<string>()] ?? c.getValue<string>() },
       {
         accessorKey: "threshold",
         header: "Threshold",
-        cell: (c) => <span className="tabular">{c.getValue<number>()}%</span>,
+        cell: (c) => <span className="tabular">{c.row.original.metric === "guest_stopped" ? "—" : `${c.getValue<number>()}%`}</span>,
+      },
+      {
+        accessorKey: "durationMinutes",
+        header: "Fires",
+        meta: { hideBelowMd: true },
+        cell: (c) => <span className="text-[var(--text-muted)]">{ruleDurationLabel(c.getValue<number | undefined>() ?? 0)}</span>,
       },
       {
         accessorKey: "severity",
@@ -363,12 +386,13 @@ export function AlertsPage() {
         cell: (c) => (
           <div className="flex items-center gap-0.5">
             <Hint label="Edit rule">
-              <Button size="icon" variant="ghost" aria-label={`Edit rule ${c.row.original.name}`} onClick={() => editRule(c.row.original)}>
+              <Button adminOnly size="icon" variant="ghost" aria-label={`Edit rule ${c.row.original.name}`} onClick={() => editRule(c.row.original)}>
                 <Pencil className="h-4 w-4" />
               </Button>
             </Hint>
             <Hint label="Delete rule">
               <Button
+                adminOnly
                 size="icon"
                 variant="ghost-danger"
                 aria-label={`Delete rule ${c.row.original.name}`}
@@ -389,7 +413,7 @@ export function AlertsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Alerts"
-        description="Threshold-based monitoring across every connection, evaluated every minute."
+        description="Your own rules, plus built-in checks for unreachable hosts, offline nodes, failed backups and expiring certificates."
         icon={AlertTriangle}
         onRefresh={() => {
           void queryClient.invalidateQueries({ queryKey: ["alerts"] })
@@ -399,7 +423,7 @@ export function AlertsPage() {
         }}
         refreshing={activeAlertsQuery.isRefetching || summaryQuery.isRefetching}
         actions={
-          <Button onClick={() => { setForm(EMPTY_RULE_FORM); setShowForm((s) => !s) }}>
+          <Button adminOnly onClick={() => { setForm(EMPTY_RULE_FORM); setShowForm((s) => !s) }}>
             <Plus className="h-4 w-4" /> New rule
           </Button>
         }
@@ -422,7 +446,7 @@ export function AlertsPage() {
                 <div className="flex min-w-0 items-center gap-2">
                   <Badge variant="error">down</Badge>
                   <span className="font-medium">{h.connectionName}</span>
-                  {h.lastError && <span className="truncate text-xs text-[var(--text-muted)]" data-tip={h.lastError}>{h.lastError}</span>}
+                  {h.lastError && <span className="min-w-0 text-xs text-[var(--text-muted)]" data-tip={h.lastError}>{h.message ?? h.lastError}</span>}
                 </div>
                 <span className="shrink-0 text-xs text-[var(--text-muted)] tabular">unreachable for {ageFrom(h.since)}</span>
               </div>
@@ -473,7 +497,7 @@ export function AlertsPage() {
                 data={activeAlertsQuery.data ?? []}
                 loading={activeAlertsQuery.isLoading}
                 searchPlaceholder="Search alerts..."
-                emptyMessage="No active alerts — everything's healthy."
+                emptyMessage={cannotSee ?? "No active alerts — everything Ferrum watches is healthy."}
                 pageSize={5}
               />
             )}
@@ -528,14 +552,30 @@ export function AlertsPage() {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {RULE_METRICS.map((k) => (
-                      <SelectItem key={k} value={k}>{METRIC_LABELS[k]}</SelectItem>
+                      <SelectItem key={k} value={k}>{ALERT_METRIC_LABELS[k]}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
+              {needsThreshold && (
+                <div className="space-y-1.5">
+                  <Label>Threshold (%)</Label>
+                  <Input type="number" min={1} max={100} value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} />
+                </div>
+              )}
               <div className="space-y-1.5">
-                <Label>Threshold (%)</Label>
-                <Input type="number" min={1} max={100} value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} />
+                <Label>Fires</Label>
+                <Select value={String(form.durationMinutes)} onValueChange={(v) => setForm({ ...form, durationMinutes: Number(v) })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {DURATION_CHOICES.some((d) => d.minutes === form.durationMinutes) ? null : (
+                      <SelectItem value={String(form.durationMinutes)}>{ruleDurationLabel(form.durationMinutes)}</SelectItem>
+                    )}
+                    {DURATION_CHOICES.map((d) => (
+                      <SelectItem key={d.minutes} value={String(d.minutes)}>{d.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label>Severity</Label>
@@ -563,6 +603,11 @@ export function AlertsPage() {
                 </Select>
               </div>
             </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {needsThreshold
+                ? "A delay keeps short spikes quiet: the value has to stay above the threshold for that long."
+                : "Fires for guests that were running and then stopped. Guests that were already off stay quiet."}
+            </p>
             {thresholdInvalid && form.threshold.trim() !== "" && (
               <p className="text-xs text-[var(--status-error)]">Threshold must be a number between 1 and 100.</p>
             )}

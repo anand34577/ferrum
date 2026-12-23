@@ -2,6 +2,8 @@ import { AlertTriangle } from "lucide-react"
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 export interface ConfirmOptions {
   title: string
@@ -12,6 +14,9 @@ export interface ConfirmOptions {
   /** Renders the confirm button in the destructive style. Default true —
    * most confirms in this app guard irreversible actions. */
   destructive?: boolean
+  /** Text the user has to type before the confirm button works — for actions
+   * whose reach is easy to misjudge, such as stopping a large selection. */
+  requireText?: string
 }
 
 type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>
@@ -27,10 +32,12 @@ const ConfirmContext = createContext<ConfirmFn | null>(null)
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [options, setOptions] = useState<ConfirmOptions | null>(null)
+  const [typed, setTyped] = useState("")
   const resolveRef = useRef<((ok: boolean) => void) | null>(null)
 
   const confirm = useCallback<ConfirmFn>((opts) => {
     setOptions(opts)
+    setTyped("")
     setOpen(true)
     return new Promise<boolean>((resolve) => {
       resolveRef.current?.(false) // an interrupted previous confirm counts as cancelled
@@ -60,6 +67,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <DialogTitle>{options?.title}</DialogTitle>
               {options?.description && <DialogDescription className="mt-1">{options.description}</DialogDescription>}
+              {options?.requireText && (
+                <div className="mt-3 space-y-1.5">
+                  <Label htmlFor="confirm-text">
+                    Type <span className="font-mono font-semibold">{options.requireText}</span> to continue
+                  </Label>
+                  <Input id="confirm-text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="w-40" />
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter className="mt-5">
@@ -68,6 +83,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             </Button>
             <Button
               variant={destructive ? "destructive" : "default"}
+              disabled={!!options?.requireText && typed.trim() !== options.requireText}
               onClick={() => settle(true)}
               data-testid="confirm-accept"
             >

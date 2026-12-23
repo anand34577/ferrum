@@ -27,6 +27,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Heatmap, type HeatmapRow } from "@/components/charts/Heatmap"
 import { KpiCard } from "@/components/charts/KpiCard"
 import { Button } from "@/components/ui/button"
+import { ConnectionProblem } from "@/components/ui/connection-problem"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Meter, SplitMeter } from "@/components/ui/meter"
@@ -35,8 +36,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { StatusDot } from "@/components/ui/status-dot"
 import { Hint } from "@/components/ui/tooltip"
 import { api, type AlertInstance, type FleetOverviewConn } from "@/lib/api"
+import { useIsAdmin } from "@/lib/auth"
 import { summarizeFleet, useScopedInventory, utilizationTone } from "@/lib/fleet"
-import { cn, formatAlertValue, formatBytes, formatPercentFine, formatRelativeTime, guestUrl } from "@/lib/utils"
+import { cn, ALERT_METRIC_LABELS, formatAlertValue, formatBytes, formatPercentFine, formatRelativeTime, guestUrl } from "@/lib/utils"
 
 /**
  * Fleet Overview — the landing page of the centralized manager. Aggregated
@@ -71,16 +73,9 @@ function latencyTone(ms: number): "ok" | "warn" | "error" {
   return "ok"
 }
 
-const ALERT_METRIC_LABELS: Record<string, string> = {
-  node_cpu: "Node CPU",
-  node_mem: "Node memory",
-  node_disk: "Node disk",
-  guest_cpu: "Guest CPU",
-  guest_mem: "Guest memory",
-  storage_usage: "Storage pool",
-}
 
 export function OverviewPage() {
+  const isAdmin = useIsAdmin()
   const queryClient = useQueryClient()
   const { data: overview, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["overview"],
@@ -134,7 +129,7 @@ export function OverviewPage() {
         onClick={() => (active ? setSortDesc((d) => !d) : (setSortKey(key), setSortDesc(true)))}
         aria-label={`${label}: activate to sort${active ? (sortDesc ? ", currently descending" : ", currently ascending") : ""}`}
         className={cn(
-          "flex w-full items-center gap-1.5 uppercase transition-colors",
+          "flex min-h-6 w-full items-center gap-1.5 uppercase transition-colors",
           align === "right" ? "justify-end" : "justify-start",
           active ? "text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]",
         )}
@@ -146,11 +141,9 @@ export function OverviewPage() {
   }
 
   // Health matrix: one row per connection, columns CPU/Memory/Storage.
-  const healthRows: HeatmapRow[] = totals.connections.map((c) =>
-    c.online
-      ? { label: c.name, values: [c.cpu.pct, c.memory.pct, c.storage.pct] }
-      : { label: c.name, values: [100, 100, 100] }, // offline = max alarm
-  )
+  // Unreachable ones are left out: they have no figures, and inventing 100%
+  // for them read as a host on fire. The banner above names them.
+  const healthRows: HeatmapRow[] = totals.online.map((c) => ({ label: c.name, values: [c.cpu.pct, c.memory.pct, c.storage.pct] }))
 
   // Storage-by-type rollup across every online connection, top 4 types shown.
   const storageByType = useMemo(() => {
@@ -219,7 +212,7 @@ export function OverviewPage() {
     <div className="space-y-4">
       <PageHeader
         title="Fleet Overview"
-        description={`${totals.serversOnline}/${totals.serversTotal} Proxmox ${totals.serversTotal === 1 ? "server" : "servers"} online · ${totals.clusters} cluster${totals.clusters === 1 ? "" : "s"} · auto-refreshes every 15s`}
+        description={`${totals.serversOnline}/${totals.serversTotal} Proxmox ${totals.serversTotal === 1 ? "server" : "servers"} online · ${totals.clusters} cluster${totals.clusters === 1 ? "" : "s"} ${totals.backupServers.length > 0 ? ` · ${totals.backupServers.length} backup server${totals.backupServers.length === 1 ? "" : "s"}` : ""} · auto-refreshes every 15s`}
         icon={Waypoints}
         onRefresh={() => {
           void queryClient.invalidateQueries({ queryKey: ["overview"] })
@@ -279,7 +272,7 @@ export function OverviewPage() {
               <li key={c.connectionId} className="flex flex-wrap items-baseline gap-x-2 text-xs">
                 <span className="font-medium">{c.name}</span>
                 <span className="font-mono text-[var(--text-muted)]">{c.host}:{c.port}</span>
-                <span className="min-w-0 truncate text-[var(--status-error)]" data-tip={c.error}>{c.error ?? "offline"}</span>
+                <ConnectionProblem message={c.error ?? "Offline."} detail={c.errorDetail} />
                 <span className="ml-auto shrink-0 text-[var(--text-faint)] tabular" data-tip={c.checkedAt}>checked {formatRelativeTime(c.checkedAt)}</span>
               </li>
             ))}
@@ -311,7 +304,7 @@ export function OverviewPage() {
                 description="Add a host or cluster to see it compared here."
                 className="rounded-none border-0"
                 action={
-                  <Link to="/connections">
+                  isAdmin && <Link to="/connections">
                     <Button variant="secondary" size="sm" className="gap-2">
                       <ChevronRight className="h-3.5 w-3.5" /> Add connection
                     </Button>
@@ -336,7 +329,7 @@ export function OverviewPage() {
                           ? c.cluster
                             ? `${c.cluster.name}${c.cluster.quorate ? " · quorate" : " · NO QUORUM"}`
                             : "standalone"
-                          : c.error ?? "offline"}
+                          : c.slow ? "no answer yet" : "unreachable"}
                       </p>
                     </div>
                     {c.online && (
@@ -403,7 +396,7 @@ export function OverviewPage() {
                                 ? c.cluster
                                   ? `${c.cluster.name}${c.cluster.quorate ? " · quorate" : " · NO QUORUM"}`
                                   : "standalone"
-                                : c.error ?? "offline"}
+                                : c.slow ? "no answer yet" : "unreachable"}
                             </p>
                           </div>
                           {c.online && (
@@ -509,7 +502,7 @@ export function OverviewPage() {
               <Skeleton className="mt-3 h-20" />
             ) : alerts.length === 0 ? (
               <p className="py-4 text-center text-sm text-[var(--text-muted)]">
-                No active alerts — every threshold is holding.
+                {totals.offline.length > 0 ? "No active alerts from the hosts Ferrum can reach." : "No active alerts — every threshold is holding."}
               </p>
             ) : (
               <ul className="mt-3 space-y-2">

@@ -24,8 +24,11 @@ import {
   type FirewallAlias,
   type FirewallIPSet,
 } from "@/lib/api"
+import { useIsAdmin } from "@/lib/auth"
+import { veOnly } from "@/lib/fleet"
 
 function ClusterFirewallSwitch({ connId }: { connId: string }) {
+  const isAdmin = useIsAdmin()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const optionsQuery = useQuery({
@@ -63,7 +66,7 @@ function ClusterFirewallSwitch({ connId }: { connId: string }) {
 
   return (
     <label className="flex items-center gap-2 text-sm">
-      <Switch checked={enabled} onCheckedChange={(v) => void handleToggle(v)} disabled={toggle.isPending} />
+      <Switch checked={enabled} onCheckedChange={(v) => void handleToggle(v)} disabled={toggle.isPending || !isAdmin} />
       Cluster firewall {enabled ? "enabled" : "disabled"}
     </label>
   )
@@ -148,7 +151,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
       </TabsList>
 
       <TabsContent value="aliases" className="space-y-3">
-        <Button size="sm" variant="secondary" onClick={() => setShowAliasForm((s) => !s)}>
+        <Button adminOnly size="sm" variant="secondary" onClick={() => setShowAliasForm((s) => !s)}>
           <Plus className="h-3.5 w-3.5" /> Add alias
         </Button>
         {showAliasForm && (
@@ -179,7 +182,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
                 <span className="font-mono text-xs text-[var(--text-muted)]">{a.cidr}</span>
               </span>
               <Hint label="Delete alias">
-                <Button
+                <Button adminOnly
                   size="icon"
                   variant="ghost-danger"
                   className="shrink-0"
@@ -196,7 +199,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
       </TabsContent>
 
       <TabsContent value="ipsets" className="space-y-3">
-        <Button size="sm" variant="secondary" onClick={() => setShowIPSetForm((s) => !s)}>
+        <Button adminOnly size="sm" variant="secondary" onClick={() => setShowIPSetForm((s) => !s)}>
           <Plus className="h-3.5 w-3.5" /> Create IP set
         </Button>
         {showIPSetForm && (
@@ -226,7 +229,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
                 {s.comment && <span className="text-xs text-[var(--text-muted)]">{s.comment}</span>}
               </span>
               <Hint label="Delete IP set">
-                <Button
+                <Button adminOnly
                   size="icon"
                   variant="ghost-danger"
                   className="shrink-0"
@@ -298,6 +301,7 @@ export function FirewallPage() {
   const { data: inventory, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []

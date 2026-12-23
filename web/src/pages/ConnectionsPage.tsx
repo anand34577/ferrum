@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useConfirm } from "@/components/ui/confirm-dialog"
+import { ConnectionProblem } from "@/components/ui/connection-problem"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { FormError } from "@/components/ui/form-error"
@@ -127,9 +128,10 @@ export function ConnectionsPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: () => api.post("/connections/", form),
-    onSuccess: () => {
+    mutationFn: () => api.post<{ warning?: string }>("/connections/", form),
+    onSuccess: (res) => {
       toast.success("Connection added")
+      if (res?.warning) toast.warning(res.warning)
       queryClient.invalidateQueries({ queryKey: ["connections"] })
       queryClient.invalidateQueries({ queryKey: ["inventory"] })
       setForm(emptyForm)
@@ -166,10 +168,11 @@ export function ConnectionsPage() {
         if (form.sshPassword) body.sshPassword = form.sshPassword
         if (form.sshPrivateKey) body.sshPrivateKey = form.sshPrivateKey
       }
-      return api.put(`/connections/${editingId}`, body)
+      return api.put<{ warning?: string }>(`/connections/${editingId}`, body)
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       toast.success("Connection updated")
+      if (res?.warning) toast.warning(res.warning)
       queryClient.invalidateQueries({ queryKey: ["connections"] })
       queryClient.invalidateQueries({ queryKey: ["inventory"] })
       setForm(emptyForm)
@@ -219,6 +222,7 @@ export function ConnectionsPage() {
     if (ok) deleteMutation.mutate(conn.id)
   }
 
+  const formError = testMutation.error ?? (editingId ? updateMutation.error : createMutation.error)
   const saving = createMutation.isPending || updateMutation.isPending
 
   return (
@@ -416,14 +420,10 @@ export function ConnectionsPage() {
               )}
             </div>
 
-            <FormError
-              message={(() => {
-                const err = testMutation.error ?? (editingId ? updateMutation.error : createMutation.error)
-                return err instanceof ApiError ? err.message : err ? "Something went wrong — try again." : undefined
-              })()}
-            />
+            <FormError message={formError instanceof ApiError ? formError.message : formError ? "Something went wrong — try again." : undefined} />
+            {formError instanceof ApiError && formError.detail && <ConnectionProblem message="Need more to go on?" detail={formError.detail} />}
 
-            {(!form.name || !form.host) && (
+            {(!form.name.trim() || !form.host.trim()) && (
               <p className="text-xs text-[var(--text-muted)]">Name and host are required.</p>
             )}
             <div className="flex flex-wrap gap-2">
@@ -431,7 +431,7 @@ export function ConnectionsPage() {
                 variant="secondary"
                 onClick={() => testMutation.mutate()}
                 loading={testMutation.isPending}
-                disabled={!form.host}
+                disabled={!form.host.trim()}
               >
                 {!testMutation.isPending && <Wifi className="h-4 w-4" />}
                 Test connection
@@ -439,7 +439,7 @@ export function ConnectionsPage() {
               <Button
                 onClick={() => (editingId ? updateMutation.mutate() : createMutation.mutate())}
                 loading={saving}
-                disabled={!formDirty || !form.name || !form.host}
+                disabled={!formDirty || !form.name.trim() || !form.host.trim()}
               >
                 {editingId ? "Save changes" : "Save connection"}
               </Button>
@@ -478,7 +478,9 @@ export function ConnectionsPage() {
           return (
             <Card key={conn.id}>
               <CardContent className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <div className="min-w-0 flex-1">
+                {/* basis-60 makes the actions wrap under the name on a phone
+                    instead of squeezing the name to nothing. */}
+                <div className="min-w-0 flex-1 basis-60">
                   <p className="flex min-w-0 items-center gap-2 font-medium">
                     {status && (
                       <span className="flex shrink-0 items-center" data-tip={status.online ? "Reachable" : "Unreachable"}>
@@ -487,20 +489,13 @@ export function ConnectionsPage() {
                       </span>
                     )}
                     <span className="truncate">{conn.name}</span>
-                    {/* The reason a connection is down used to live only in a
-                        hover tooltip — print it like Overview does, since
-                        "red dot" alone doesn't fix a dead host. */}
-                    {status && !status.online && (
-                      <span className="hidden min-w-0 truncate text-xs font-normal text-[var(--status-error)] sm:inline" data-tip={status.error}>
-                        {status.error ?? "unreachable"}
-                      </span>
-                    )}
                   </p>
                   <p className="truncate text-xs text-[var(--text-muted)]">
                     {conn.host}:{conn.port} · {conn.authType === "token" ? "API token" : "username / password"}
                   </p>
+                  {status && !status.online && <ConnectionProblem message={status.error ?? "This host can't be reached."} detail={status.errorDetail} className="mt-1" />}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{conn.type === "pbs" ? "PBS" : "PVE"}</Badge>
                   <Badge variant={conn.verifyTls ? "ok" : "default"}>{conn.verifyTls ? "TLS verified" : "TLS insecure"}</Badge>
                   {conn.type === "pve" && (

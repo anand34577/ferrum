@@ -1,6 +1,7 @@
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 import { api, type ConnectionInventory, type Task } from "@/lib/api"
+import { veOnly } from "@/lib/fleet"
 
 export interface FleetTask extends Task {
   connId: string
@@ -18,6 +19,7 @@ export function useClusterTasks(scopeConnId?: string) {
   const { data: inventory } = useQuery({
     queryKey: ["inventory"],
     queryFn: ({ signal }) => api.get<ConnectionInventory[]>("/inventory/", { signal }),
+    select: veOnly,
   })
 
   // Keyed on the id/name pairs, not on `inventory` itself: the inventory

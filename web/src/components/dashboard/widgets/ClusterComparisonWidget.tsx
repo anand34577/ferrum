@@ -62,7 +62,7 @@ export function ClusterComparisonWidget({ settings }: { settings: WidgetSettings
                       </Link>
                     </p>
                     <p className="truncate font-mono text-[9px] text-[var(--text-faint)]">
-                      {c.online ? (c.cluster ? `${c.cluster.name}${c.cluster.quorate ? "" : " · no quorum"}` : "standalone") : c.error ?? "offline"}
+                      {c.online ? (c.cluster ? `${c.cluster.name}${c.cluster.quorate ? "" : " · no quorum"}` : "standalone") : c.slow ? "no answer yet" : "unreachable"}
                     </p>
                   </div>
                 </div>

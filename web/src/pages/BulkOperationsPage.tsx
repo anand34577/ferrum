@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { CheckCircle2, Layers, XCircle } from "lucide-react"
 import { useMemo, useState } from "react"
@@ -36,10 +36,59 @@ const ACTIONS = [
   { value: "suspend", label: "Suspend" },
   { value: "resume", label: "Resume" },
   { value: "snapshot", label: "Create snapshot" },
-  { value: "tag", label: "Set tags" },
+  { value: "tag", label: "Replace tags" },
   { value: "delete", label: "Delete" },
 ] as const
 type BulkAction = (typeof ACTIONS)[number]["value"]
+
+/** Above this many guests, the confirmation also asks for the number. */
+const TYPE_COUNT_ABOVE = 20
+
+interface Confirmation {
+  title: string
+  effect: string
+  confirmLabel: string
+  destructive: boolean
+}
+
+const CONFIRMATIONS: Partial<Record<BulkAction, (guests: string, form: { purgeJobs: boolean; tags: string }) => Confirmation>> = {
+  stop: (guests) => ({
+    title: `Hard-stop ${guests}?`,
+    effect: "Each guest is stopped like pulling the power cord — unsaved data inside the guests is lost.",
+    confirmLabel: `Stop ${guests}`,
+    destructive: true,
+  }),
+  shutdown: (guests) => ({
+    title: `Shut down ${guests}?`,
+    effect: "Each guest shuts down cleanly and stays off until someone starts it.",
+    confirmLabel: `Shut down ${guests}`,
+    destructive: true,
+  }),
+  reboot: (guests) => ({
+    title: `Reboot ${guests}?`,
+    effect: "Everything running in these guests is interrupted while they restart.",
+    confirmLabel: `Reboot ${guests}`,
+    destructive: true,
+  }),
+  suspend: (guests) => ({
+    title: `Suspend ${guests}?`,
+    effect: "Each guest freezes and stops answering until it is resumed.",
+    confirmLabel: `Suspend ${guests}`,
+    destructive: true,
+  }),
+  tag: (guests, { tags }) => ({
+    title: tags ? `Replace the tags on ${guests}?` : `Remove all tags from ${guests}?`,
+    effect: tags ? `Each guest ends up with exactly these tags: ${tags}. Tags it has now are removed.` : "The tag field is empty, so every tag on these guests is removed.",
+    confirmLabel: tags ? "Replace tags" : "Remove tags",
+    destructive: true,
+  }),
+  delete: (guests, { purgeJobs }) => ({
+    title: `Delete ${guests}?`,
+    effect: `Each guest and all of its disks is removed from its cluster. This cannot be undone.${purgeJobs ? " Their entries in backup jobs are removed too." : ""}`,
+    confirmLabel: `Delete ${guests}`,
+    destructive: true,
+  }),
+}
 
 interface GuestRow {
   connId: string
@@ -54,6 +103,7 @@ interface GuestRow {
  * sidebar's Bulk Operations entry (admin only).
  */
 export function BulkOperationsPage() {
+  const queryClient = useQueryClient()
   const confirm = useConfirm()
   // Selection is a Set of row ids — DataTable's selection API. The GuestRow
   // behind each id is re-derived from `rows` wherever the full object is
@@ -107,49 +157,48 @@ export function BulkOperationsPage() {
         ...(action === "delete" ? { purgeJobs } : {}),
       })
     },
-    onSuccess: (data) => setResults(data),
+    onSuccess: (data) => {
+      setResults(data)
+      void queryClient.invalidateQueries({ queryKey: ["inventory"] })
+    },
   })
 
   const needsSnapshotName = action === "snapshot" && snapshotName.trim() === ""
-  const canRun = selected.size > 0 && !needsSnapshotName && !runMutation.isPending
+  const canRun = selectedRows.length > 0 && !needsSnapshotName && !runMutation.isPending
 
-  // The two actions that destroy work or availability confirm first — this is
-  // the one screen that can take down dozens of guests (or delete them
-  // outright) in a single click, the same guard Inventory's bulk bar and the
-  // guest detail dialog put in front of their hard-stop/delete paths.
-  // Graceful actions (start/shutdown/reboot/suspend/resume/snapshot/tag)
-  // stay one-click, matching PVE's list UX.
+  // Everything that interrupts guests, destroys data or replaces tags asks
+  // first: this is the one screen that can take down dozens of guests in a
+  // single click, and "gracefully" doesn't help when the wrong ones are
+  // selected. A large selection also has to be typed out. Start, resume and
+  // snapshot take nothing away, so they run straight.
   async function run() {
-    if (action === "delete") {
+    const n = selectedRows.length
+    const guests = `${n} guest${n === 1 ? "" : "s"}`
+    const question = CONFIRMATIONS[action]?.(guests, { purgeJobs, tags: tagValue.trim() })
+    if (question) {
       const ok = await confirm({
-        title: `Delete ${selected.size} guest${selected.size === 1 ? "" : "s"}?`,
+        title: question.title,
         description: (
           <>
-            Each guest and all of its disks is removed from its cluster. This cannot be undone.
-            {purgeJobs && " Associated backup jobs are purged too."}
-            <br />
-            <span className="mt-1.5 block text-[var(--text-muted)]">{selectedNameList()}</span>
+            {question.effect}
+            <span className="mt-1.5 block text-[var(--text-muted)]">
+              {scopeSummary()}: {selectedNameList()}
+            </span>
           </>
         ),
-        confirmLabel: `Delete ${selected.size} guest${selected.size === 1 ? "" : "s"}`,
-      })
-      if (!ok) return
-    }
-    if (action === "stop") {
-      const ok = await confirm({
-        title: `Hard-stop ${selected.size} guest${selected.size === 1 ? "" : "s"}?`,
-        description: (
-          <>
-            Each guest is stopped like pulling the power cord — unsaved data inside the guests is lost.
-            <br />
-            <span className="mt-1.5 block text-[var(--text-muted)]">{selectedNameList()}</span>
-          </>
-        ),
-        confirmLabel: `Stop ${selected.size} guest${selected.size === 1 ? "" : "s"}`,
+        confirmLabel: question.confirmLabel,
+        destructive: question.destructive,
+        requireText: n > TYPE_COUNT_ABOVE ? String(n) : undefined,
       })
       if (!ok) return
     }
     runMutation.mutate()
+  }
+
+  function scopeSummary() {
+    const conns = new Set(selectedRows.map((r) => r.connName))
+    const running = selectedRows.filter((r) => r.guest.status === "running").length
+    return `${running} running, on ${conns.size === 1 ? [...conns][0] : `${conns.size} connections`}`
   }
 
   // First 5 names + overflow count — enough to catch "wait, that's not who I
@@ -280,7 +329,7 @@ export function BulkOperationsPage() {
             toolbar={
               <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
                 <span className="text-xs text-[var(--text-muted)]" aria-live="polite">
-                  {selected.size} of {rows.length} guest{rows.length === 1 ? "" : "s"} selected
+                  {selectedRows.length} of {rows.length} guest{rows.length === 1 ? "" : "s"} selected
                 </span>
 
                 <Select value={action} onValueChange={(v) => setAction(v as BulkAction)}>
@@ -325,7 +374,7 @@ export function BulkOperationsPage() {
                   loading={runMutation.isPending}
                   onClick={() => void run()}
                 >
-                  Run on {selected.size} guest{selected.size === 1 ? "" : "s"}
+                  Run on {selectedRows.length} guest{selectedRows.length === 1 ? "" : "s"}
                 </Button>
               </div>
             }

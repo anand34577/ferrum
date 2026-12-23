@@ -14,6 +14,7 @@ import { api, ApiError } from "@/lib/api"
 interface SystemSettings {
   alertPollSeconds: number
   corsAllowedOrigins: string
+  auditRetentionDays: number
 }
 
 /**
@@ -31,7 +32,7 @@ export function SystemSettingsCard() {
     <Card>
       <CardHeader>
         <CardTitle>System</CardTitle>
-        <CardDescription>Background job timing — applied live, no restart required.</CardDescription>
+        <CardDescription>Background checks and record keeping. Changes apply right away.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {query.isError ? (
@@ -76,6 +77,17 @@ function SystemSettingsForm({ initial }: { initial: SystemSettings }) {
         <p className="text-xs text-[var(--text-muted)]">
           How often threshold alert rules are re-checked against every connection. Lower values catch problems sooner at the cost of more load on your Proxmox hosts.
         </p>
+      </div>
+      <div className="max-w-xs space-y-1.5">
+        <Label>Keep the audit log for (days)</Label>
+        <Input
+          type="number"
+          min={30}
+          max={3650}
+          value={form.auditRetentionDays}
+          onChange={(e) => setForm({ ...form, auditRetentionDays: Number(e.target.value) || 0 })}
+        />
+        <p className="text-xs text-[var(--text-muted)]">Older entries are deleted. Between 30 days and 10 years.</p>
       </div>
       <div className="max-w-md space-y-1.5">
         <Label>CORS allowed origins</Label>

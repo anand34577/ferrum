@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { Loader2 } from "lucide-react"
 import { type ButtonHTMLAttributes, forwardRef } from "react"
+import { useIsAdmin } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
@@ -48,10 +49,16 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   /** Shows a spinner and blocks interaction while the pending work runs. */
   loading?: boolean
+  /** For actions the API only accepts from administrators: renders nothing
+   * for everyone else, instead of a button that can only fail. */
+  adminOnly?: boolean
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, loading, disabled, children, ...props }, ref) => (
+  ({ className, variant, size, loading, disabled, adminOnly, children, ...props }, ref) => {
+    const isAdmin = useIsAdmin()
+    if (adminOnly && !isAdmin) return null
+    return (
     <button
       ref={ref}
       className={cn(buttonVariants({ variant, size }), className)}
@@ -62,6 +69,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
       {children}
     </button>
-  ),
+    )
+  },
 )
 Button.displayName = "Button"

@@ -43,7 +43,8 @@ import {
 } from "@/lib/api"
 import { buildShellUrl, openConsolePopup } from "@/lib/console"
 import { SSHShellDialog } from "@/components/inventory/SSHShellDialog"
-import { useConnections } from "@/lib/fleet"
+import { useIsAdmin } from "@/lib/auth"
+import { useConnections, useScopedInventory } from "@/lib/fleet"
 import { FORMATTERS, NODE_SERIES, buildRRDRows, hasAnySeries, rowNum, type ChartRow, type SeriesSpec } from "@/lib/metrics"
 import { cn, formatBytes, formatPercentFine, formatRate, formatUptime } from "@/lib/utils"
 
@@ -66,6 +67,7 @@ export function NodeDetailPage() {
   const { connId = "", node = "" } = useParams()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const isAdmin = useIsAdmin()
   const base = `/connections/${connId}/nodes/${node}`
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>("hour")
   const [peaks, setPeaks] = useState(true)
@@ -74,6 +76,11 @@ export function NodeDetailPage() {
   // name in the breadcrumb, so someone who deep-linked here (Overview,
   // alerts, command palette) can see which cluster they landed in.
   const { data: connections } = useConnections()
+  // Offering to shut down a node that isn't there (an old link, a typo) can
+  // only end in an error. An offline node stays actionable: it can be woken.
+  const { resources, isLoading: inventoryLoading } = useScopedInventory({ connection: connId })
+  const nodeExists = inventoryLoading || resources.some((r) => r.type === "node" && r.node === node)
+  const actionable = isAdmin && nodeExists
   const connName = connections?.find((c) => c.id === connId)?.name
 
   const statusQuery = useQuery({ queryKey: ["node-status", connId, node], queryFn: () => api.get<NodeStatus>(`${base}/status`), refetchInterval: 15_000 })
@@ -114,7 +121,7 @@ export function NodeDetailPage() {
   })
   const networkQuery = useQuery({ queryKey: ["node-network", connId, node], queryFn: () => api.get<NetworkInterface[]>(`${base}/network`) })
   const aptQuery = useQuery({ queryKey: ["node-apt", connId, node], queryFn: () => api.get<AptUpdate[]>(`${base}/apt/updates`) })
-  const journalQuery = useQuery({ queryKey: ["node-journal", connId, node], queryFn: () => api.get<JournalEntry[]>(`${base}/journal`) })
+  const journalQuery = useQuery({ queryKey: ["node-journal", connId, node], queryFn: () => api.get<JournalEntry[]>(`${base}/journal`), enabled: isAdmin })
 
   const rebootMutation = useMutation({
     mutationFn: () => api.post(`${base}/reboot`),
@@ -279,14 +286,17 @@ export function NodeDetailPage() {
         refreshing={isRefetching}
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={handleOpenShell} loading={openShellMutation.isPending}>
-              {!openShellMutation.isPending && <SquareTerminal className="h-3.5 w-3.5" />} Shell
-            </Button>
-            <SSHShellDialog defaultHost={node} connId={connId} />
+            {actionable && (
+              <Button variant="secondary" size="sm" onClick={handleOpenShell} loading={openShellMutation.isPending}>
+                {!openShellMutation.isPending && <SquareTerminal className="h-3.5 w-3.5" />} Shell
+              </Button>
+            )}
+            {actionable && <SSHShellDialog defaultHost={node} connId={connId} />}
             {/* Guest and host power actions live behind one menu: six
                 side-by-side buttons made a solid-red Shutdown the loudest
                 thing on the page. Reboot/Shutdown still confirm before
                 doing anything. */}
+            {actionable && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="secondary" size="sm" loading={powerPending}>
@@ -317,6 +327,7 @@ export function NodeDetailPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            )}
           </>
         }
       />
@@ -351,7 +362,7 @@ export function NodeDetailPage() {
               <Switch checked={peaks} onCheckedChange={setPeaks} aria-label="Show peak envelope" />
             </label>
             <Select value={timeframe} onValueChange={(v) => setTimeframe(v as (typeof TIMEFRAMES)[number])}>
-              <SelectTrigger className="w-32">
+              <SelectTrigger aria-label="Time range" className="w-32">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -470,7 +481,7 @@ export function NodeDetailPage() {
           <TabsTrigger value="disks">Disks {disksQuery.data?.length ? `(${disksQuery.data.length})` : ""}</TabsTrigger>
           <TabsTrigger value="network">Network</TabsTrigger>
           <TabsTrigger value="updates">Updates {aptQuery.data?.length ? `(${aptQuery.data.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="syslog">Journal</TabsTrigger>
+          {isAdmin && <TabsTrigger value="syslog">Journal</TabsTrigger>}
           <TabsTrigger value="system">System</TabsTrigger>
         </TabsList>
 
@@ -590,7 +601,7 @@ export function NodeDetailPage() {
                     })()}
                     <span className="shrink-0 text-xs text-[var(--text-muted)] tabular">{formatBytes(d.size)}</span>
                     {!d.used && (
-                      <Button size="sm" variant="outline" onClick={() => setProvisionDisk(d)}>Provision</Button>
+                      <Button adminOnly size="sm" variant="outline" onClick={() => setProvisionDisk(d)}>Provision</Button>
                     )}
                     <Button size="sm" variant="outline" onClick={() => setSmartDisk(d)}>View SMART</Button>
                   </div>
@@ -640,7 +651,7 @@ export function NodeDetailPage() {
               <CardTitle>Pending updates</CardTitle>
               <div className="flex items-center gap-2">
                 <Hint label="Re-fetch the package index (apt update)">
-                  <Button
+                  <Button adminOnly
                     size="sm"
                     variant="ghost"
                     loading={aptRefreshMutation.isPending}
@@ -651,7 +662,7 @@ export function NodeDetailPage() {
                   </Button>
                 </Hint>
                 {(aptQuery.data?.length ?? 0) > 0 && (
-                  <Button size="sm" onClick={() => void upgradeAll()} loading={upgradeMutation.isPending}>
+                  <Button adminOnly size="sm" onClick={() => void upgradeAll()} loading={upgradeMutation.isPending}>
                     {!upgradeMutation.isPending && <Upload className="h-3.5 w-3.5" />}
                     Upgrade all
                   </Button>

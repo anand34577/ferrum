@@ -5,33 +5,29 @@ import {
   ArrowDown,
   Bot,
   BrainCircuit,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  Copy,
   History,
   ListChecks,
-  Loader2,
   MessageSquarePlus,
   RotateCcw,
   Send,
   Sparkles,
   Square,
   Terminal,
-  Trash2,
   User as UserIcon,
-  Wrench,
   X,
-  XCircle,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
+import { ActivityPanel } from "@/components/ai/ActivityPanel"
+import { type ToolActivity, type ToolApproval, formatTimestamp, formatUsage, parseSSELine } from "@/components/ai/chatStream"
+import { HELP_TEXT, SLASH_COMMANDS, type SlashCommand, SUGGESTIONS } from "@/components/ai/commands"
+import { ConversationList, SelectionBar } from "@/components/ai/ConversationList"
 import { Markdown } from "@/components/ai/Markdown"
-import { Badge } from "@/components/ui/badge"
+import { CopyMessageButton, ThinkingBlock, ThinkingDots, ToolCallPill } from "@/components/ai/MessageParts"
+import { ToolApprovalCard } from "@/components/ai/ToolApprovalCard"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -39,128 +35,16 @@ import { ErrorState } from "@/components/ui/error-state"
 import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { api, notifyUnauthorized, type ToolCallRecord, type UsableAIProvider } from "@/lib/api"
+import { Switch } from "@/components/ui/switch"
+import { api, notifyUnauthorized, type UsableAIProvider } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { type Conversation, type DisplayMessage, type MessageUsage, type ReasoningEffort, type ToolCallEntry, useAIConversations } from "@/lib/useAIConversations"
-import { useCopiedFlag } from "@/lib/useCopiedFlag"
-import { cn, formatRelativeTime } from "@/lib/utils"
+import { type DisplayMessage, type MessageUsage, type ReasoningEffort, type ToolCallEntry, useAIConversations } from "@/lib/useAIConversations"
+import { cn } from "@/lib/utils"
 import { copyText } from "@/lib/clipboard"
 
 function newId() {
   return Math.random().toString(36).slice(2)
 }
-
-interface ToolActivity {
-  // The provider's tool_call_id when the SSE envelope carried one — undefined
-  // for a provider/runtime that doesn't echo it back, in which case matching
-  // falls back to name+status the way it always has.
-  id?: string
-  name: string
-  status: "running" | "ok" | "error"
-  args?: unknown
-  result?: string
-}
-
-const TOOL_LABELS: Record<string, string> = {
-  list_connections: "Checking connections",
-  list_nodes: "Checking nodes",
-  get_node_status: "Checking node status",
-  list_guests: "Listing guests",
-  get_guest_status: "Checking guest status",
-  guest_power_action: "Running power action",
-  list_alerts: "Checking alerts",
-  cluster_status: "Checking cluster status",
-  list_storage: "Checking storage",
-  list_pools: "Checking pools",
-}
-
-function toolLabel(name: string) {
-  return TOOL_LABELS[name] ?? `Using ${name}`
-}
-
-/** Pretty-prints a raw JSON string for display, falling back to the raw
- * text if it doesn't parse (defensive only — the server always sends valid
- * JSON or omits the field entirely). */
-function formatJSON(raw: string): string {
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2)
-  } catch {
-    return raw
-  }
-}
-
-/** Parses one server-sent event line: either an OpenAI-shaped content delta,
- * or one of Ferrum's own envelopes reporting tool-call progress / a mid-
- * stream error (see internal/api/ai_chat.go). */
-function parseSSELine(line: string): {
-  delta?: string
-  reasoning?: string
-  toolCall?: { id?: string; name: string; args?: unknown }
-  toolResult?: { id?: string; name: string; ok: boolean; result?: string }
-  usage?: MessageUsage
-  error?: string
-  done?: boolean
-} {
-  if (!line.startsWith("data:")) return {}
-  const payload = line.slice(5).trim()
-  if (payload === "[DONE]") return { done: true }
-  try {
-    const parsed = JSON.parse(payload)
-    if (parsed.ferrum_error) return { error: parsed.ferrum_error }
-    if (typeof parsed.ferrum_reasoning === "string") return { reasoning: parsed.ferrum_reasoning }
-    if (parsed.ferrum_tool_call) return { toolCall: { id: parsed.ferrum_tool_call.id, name: parsed.ferrum_tool_call.name, args: parsed.ferrum_tool_call.args } }
-    if (parsed.ferrum_tool_result)
-      return { toolResult: { id: parsed.ferrum_tool_result.id, name: parsed.ferrum_tool_result.name, ok: !!parsed.ferrum_tool_result.ok, result: parsed.ferrum_tool_result.result } }
-    if (parsed.ferrum_usage) return { usage: parsed.ferrum_usage }
-    return { delta: parsed.choices?.[0]?.delta?.content ?? undefined }
-  } catch {
-    return {}
-  }
-}
-
-/** "128 tok · 42 tok/s" — the assistant-message metadata line's token half.
- * "~" prefix when the numbers are Ferrum's own estimate, not the provider's. */
-function formatUsage(u: MessageUsage): string {
-  const prefix = u.estimated ? "~" : ""
-  const parts = [`${prefix}${u.completionTokens} tok`]
-  if (u.tokensPerSecond && u.tokensPerSecond > 0) parts.push(`${u.tokensPerSecond.toFixed(1)} tok/s`)
-  return parts.join(" · ")
-}
-
-function formatTimestamp(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-}
-
-interface SlashCommand {
-  cmd: string
-  label: string
-  prompt?: string // omitted for purely-local commands like /help
-}
-
-const SLASH_COMMANDS: SlashCommand[] = [
-  { cmd: "/health", label: "Overall fleet health summary", prompt: "Give me an overall health summary of the fleet — anything that needs attention right now?" },
-  { cmd: "/nodes", label: "Status of every node", prompt: "Show me the current status of every node across all connections — CPU, memory, and uptime." },
-  { cmd: "/guests", label: "List all VMs and containers", prompt: "List all VMs and containers with their current status and which node they're on." },
-  { cmd: "/alerts", label: "Active alerts", prompt: "What alerts are currently active, and how severe are they?" },
-  { cmd: "/storage", label: "Storage usage", prompt: "Show storage usage across all storage pools." },
-  { cmd: "/pools", label: "Resource pools", prompt: "List all resource pools and their members." },
-  { cmd: "/help", label: "List available commands" },
-]
-
-const SUGGESTIONS = [
-  "What's the overall health of my fleet right now?",
-  "List every VM and container that's currently stopped.",
-  "Are there any active alerts I should know about?",
-]
-
-const HELP_TEXT = `I'm specialized for **Proxmox VE / Ferrum fleet management** — nodes, guests, storage, alerts, backups, HA, and cluster configuration. I can look up your real infrastructure data using tools, and (for admins) start/stop/reboot guests.
-
-**Available commands:**
-${SLASH_COMMANDS.filter((c) => c.prompt).map((c) => `- \`${c.cmd}\` — ${c.label}`).join("\n")}
-
-Type a command, or just ask a question about your fleet in plain language.`
 
 /** One flattened, selectable entry combining a provider and one of its
  * models — the Select shows "Provider · Model label" and stores the model
@@ -175,6 +59,8 @@ interface FlatModel {
 function flattenModels(providers: UsableAIProvider[]): FlatModel[] {
   return providers.flatMap((p) => p.models.map((m) => ({ modelRowId: m.id, providerName: p.providerName, label: m.label, isDefault: m.isDefault })))
 }
+
+const READ_ONLY_KEY = "ferrum:ai-read-only"
 
 export function AIAssistantPage() {
   const { user } = useAuth()
@@ -211,6 +97,24 @@ export function AIAssistantPage() {
   const [streamingText, setStreamingText] = useState<string | null>(null)
   const [streamingReasoning, setStreamingReasoning] = useState<string | null>(null)
   const [toolActivity, setToolActivity] = useState<ToolActivity[]>([])
+  const [approval, setApproval] = useState<ToolApproval | null>(null)
+  // Remembered per browser: someone who only ever wants answers shouldn't
+  // have to say so each time.
+  const [readOnly, setReadOnly] = useState(() => {
+    try {
+      return localStorage.getItem(READ_ONLY_KEY) === "1"
+    } catch {
+      return false
+    }
+  })
+  function toggleReadOnly(next: boolean) {
+    setReadOnly(next)
+    try {
+      localStorage.setItem(READ_ONLY_KEY, next ? "1" : "0")
+    } catch {
+      // storage blocked — the choice still applies to this visit
+    }
+  }
   const [streaming, setStreaming] = useState(false)
   // Which conversation the in-flight completion belongs to — only one
   // completion can run at a time app-wide (see send/regenerate's `streaming`
@@ -330,7 +234,7 @@ export function AIAssistantPage() {
     // Live-stream deps only count when the stream belongs to this transcript;
     // another conversation's tokens must not raise "new messages below" here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayMessages.length, isStreamingHere && streamingText, isStreamingHere && streamingReasoning, isStreamingHere && toolActivity.length])
+  }, [displayMessages.length, isStreamingHere && streamingText, isStreamingHere && streamingReasoning, isStreamingHere && toolActivity.length, isStreamingHere && approval])
 
   // Leaving the page mid-stream must abort the in-flight chat request — the
   // SSE reader would otherwise keep pulling tokens for a page that no longer
@@ -391,6 +295,7 @@ export function AIAssistantPage() {
         body: JSON.stringify({
           modelId: useModelId || undefined,
           reasoningEffort: useReasoningEffort || undefined,
+          readOnly: readOnly || undefined,
           messages: history.map(({ role, content }) => ({ role, content })),
         }),
       })
@@ -424,7 +329,10 @@ export function AIAssistantPage() {
             const { id, name, args } = evt.toolCall
             setToolActivity((prev) => [...prev, { id, name, args, status: "running" }])
             toolLog.push({ id, name, args, ok: true })
+          } else if (evt.approval) {
+            setApproval(evt.approval)
           } else if (evt.toolResult) {
+            setApproval(null)
             const { id, name, ok, result } = evt.toolResult
             // Prefer matching by the provider's own tool_call_id — falling
             // back to "most recent running call with this name" only when
@@ -481,6 +389,7 @@ export function AIAssistantPage() {
       setStreamingText(null)
       setStreamingReasoning(null)
       setToolActivity([])
+      setApproval(null)
       abortRef.current = null
       // Commit whatever came back — including a partial answer if the user
       // hit Stop midway, same as every mainstream chat product. Tool calls
@@ -631,6 +540,7 @@ export function AIAssistantPage() {
                 size="sm"
                 variant="ghost"
                 data-tip={selectMode ? "Cancel selection" : "Select conversations"}
+                aria-label={selectMode ? "Cancel selection" : "Select conversations"}
                 onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
               >
                 {selectMode ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
@@ -676,6 +586,7 @@ export function AIAssistantPage() {
                   size="sm"
                   variant="ghost"
                   data-tip={selectMode ? "Cancel selection" : "Select conversations"}
+                aria-label={selectMode ? "Cancel selection" : "Select conversations"}
                   onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
                 >
                   {selectMode ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
@@ -712,6 +623,7 @@ export function AIAssistantPage() {
               onValueChange={(v) => (active ? updateConversation(active.id, { modelId: v }) : setPendingModelId(v))}
             >
               <SelectTrigger
+                aria-label="AI model"
                 className="w-auto max-w-[60%] min-w-0 gap-2 overflow-hidden sm:max-w-xs"
                 data-tip={selectedModel ? `${selectedModel.providerName} · ${selectedModel.label}` : undefined}
               >
@@ -726,6 +638,12 @@ export function AIAssistantPage() {
               </SelectContent>
             </Select>
             <div className="flex shrink-0 items-center gap-2">
+              {user?.isAdmin && (
+                <label className="flex items-center gap-2 text-xs text-[var(--text-muted)]" data-tip={readOnly ? "The assistant can only look things up" : "The assistant can propose changes, and asks before each one"}>
+                  Read-only
+                  <Switch checked={readOnly} onCheckedChange={toggleReadOnly} aria-label="Read-only: the assistant can't change anything" />
+                </label>
+              )}
               <Select
                 value={reasoningEffort || "off"}
                 onValueChange={(v) => {
@@ -735,6 +653,7 @@ export function AIAssistantPage() {
                 }}
               >
                 <SelectTrigger
+                  aria-label="Reasoning effort"
                   className="hidden w-auto gap-1.5 sm:flex"
                   data-tip="Reasoning effort — passed through as the OpenAI-compatible `reasoning_effort` field; ignored by providers/models that don't support it. When on, the model's reasoning is always shown inline as it thinks."
                 >
@@ -839,6 +758,7 @@ export function AIAssistantPage() {
                           ))}
                         </div>
                       )}
+                      {m.streaming && approval && <ToolApprovalCard key={approval.approvalId} approval={approval} onAnswered={() => setApproval(null)} />}
                       {!m.streaming && m.toolCalls && m.toolCalls.length > 0 && (
                         <div className="mb-1.5 space-y-1">
                           {m.toolCalls.map((t, idx) => (
@@ -850,7 +770,7 @@ export function AIAssistantPage() {
                           before the model produced anything) has nothing to show beyond
                           its tool pills above — skip the bubble instead of rendering an
                           empty box. */}
-                      {(m.role !== "assistant" || m.content || m.streaming || m.error) && (
+                      {(m.role !== "assistant" || m.content || m.error || (m.streaming && toolActivity.length === 0 && !streamingReasoning)) && (
                         <div
                           className={cn(
                             "rounded-xl border px-3.5 py-2.5 text-sm",
@@ -892,7 +812,7 @@ export function AIAssistantPage() {
                               {m.usage && formatUsage(m.usage)}
                             </span>
                           )}
-                          <div className={cn("flex items-center gap-2 transition-opacity", !m.error && "opacity-0 group-hover:opacity-100")}>
+                          <div className={cn("flex items-center gap-2 transition-opacity", !m.error && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
                             {m.content && <CopyMessageButton content={m.content} onCopy={copyMessage} />}
                             {i === displayMessages.length - 1 && lastMessageIsAssistant && !streaming && (
                               <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={regenerate}>
@@ -1006,267 +926,5 @@ export function AIAssistantPage() {
         </Card>
       </div>
     </div>
-  )
-}
-
-/**
- * "What has the AI done on my behalf" — every tool call this account has
- * triggered, via the chat's own tool loop or an external MCP client,
- * successful or not. Backed by GET /ai/activity (self-scoped; admins get a
- * system-wide equivalent in the Audit Log page).
- */
-function ActivityPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const query = useQuery({
-    queryKey: ["ai", "activity"],
-    queryFn: () => api.get<ToolCallRecord[]>("/ai/activity"),
-    enabled: open,
-    refetchInterval: open ? 5000 : false,
-  })
-  const records = query.data ?? []
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Activity className="h-4 w-4" /> Your AI &amp; MCP activity
-          </DialogTitle>
-          <DialogDescription>Every tool call made on your behalf — by the assistant or an MCP client using your keys — most recent first.</DialogDescription>
-        </DialogHeader>
-        <div className="max-h-[60vh] space-y-1.5 overflow-y-auto">
-          {query.isLoading ? (
-            <div className="space-y-1.5" aria-busy>
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : records.length === 0 ? (
-            <p className="py-6 text-center text-sm text-[var(--text-muted)]">No tool calls yet — anything the assistant looks up or does on your behalf will show up here.</p>
-          ) : (
-            records.map((r) => (
-              <details key={r.id} className="group rounded-md border border-[var(--border)] px-3 py-2 text-sm">
-                <summary className="flex cursor-pointer list-none items-start gap-2.5 [&::-webkit-details-marker]:hidden">
-                  {r.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-ok)]" /> : <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-error)]" />}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-xs">{toolLabel(r.tool)}</span>
-                      <Badge variant={r.source === "mcp" ? "brand" : "outline"}>{r.source === "mcp" ? "MCP" : "Chat"}</Badge>
-                      {r.username && <span className="text-xs text-[var(--text-muted)]">{r.username}</span>}
-                    </div>
-                    {r.error && <p className="mt-0.5 truncate text-xs text-[var(--status-error)]">{r.error}</p>}
-                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">{formatRelativeTime(r.createdAt)}</p>
-                  </div>
-                  {r.args && <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-50 transition-transform group-open:rotate-180" />}
-                </summary>
-                {r.args && (
-                  <pre className="mt-2 max-h-40 overflow-auto rounded-sm bg-[var(--bg-muted)] p-1.5 font-mono text-[11px] whitespace-pre-wrap break-all">
-                    {formatJSON(r.args)}
-                  </pre>
-                )}
-              </details>
-            ))
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** Shown above the conversation list while multi-select is active — the
- * running count plus the one bulk action, so clearing out old chats doesn't
- * mean confirming and clicking the trash icon once per conversation. */
-function SelectionBar({ count, total, onSelectAll, onDelete }: { count: number; total: number; onSelectAll: () => void; onDelete: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-2 px-1 text-xs text-[var(--text-muted)]">
-      <span>{count} selected</span>
-      <div className="flex items-center gap-1">
-        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={count === total} onClick={onSelectAll}>
-          Select all
-        </Button>
-        <Button size="sm" variant="destructive" className="h-6 px-2 text-xs" disabled={count === 0} onClick={onDelete}>
-          <Trash2 className="h-3 w-3" /> Delete
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** The conversation-switcher list — shared by the desktop sidebar and the
- * mobile History dialog so they can never drift into two implementations. */
-function ConversationList({
-  conversations,
-  activeId,
-  onSelect,
-  onDelete,
-  selectMode = false,
-  selectedIds,
-  onToggleSelect,
-}: {
-  conversations: Conversation[]
-  activeId: string | null
-  onSelect: (id: string) => void
-  onDelete: (id: string, title: string) => void
-  selectMode?: boolean
-  selectedIds?: Set<string>
-  onToggleSelect?: (id: string) => void
-}) {
-  if (conversations.length === 0) {
-    return <p className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">No conversations yet</p>
-  }
-  return (
-    <>
-      {conversations.map((c) => (
-        // A plain wrapper (not one big <button>) so the per-row delete control
-        // can be a real, keyboard-focusable button instead of an SVG with an
-        // onClick — and so no interactive element ends up nested inside another.
-        <div
-          key={c.id}
-          className={cn(
-            "group relative flex w-full items-center gap-1 rounded-lg text-sm transition-colors",
-            c.id === activeId ? "bg-[var(--bg-muted)] text-[var(--text)]" : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)]",
-          )}
-        >
-          {c.id === activeId && <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-brand-500" aria-hidden />}
-          {selectMode && (
-            <span className="pl-3.5">
-              <Checkbox
-                checked={selectedIds?.has(c.id) ?? false}
-                aria-label={`Select ${c.title}`}
-                onCheckedChange={() => onToggleSelect?.(c.id)}
-              />
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => (selectMode ? onToggleSelect?.(c.id) : onSelect(c.id))}
-            aria-current={c.id === activeId ? "true" : undefined}
-            className="min-w-0 flex-1 rounded-lg py-2 pr-2.5 pl-3.5 text-left"
-          >
-            <span className="block truncate">{c.title}</span>
-            <span className="block text-[10px] text-[var(--text-muted)]">{formatRelativeTime(c.updatedAt)}</span>
-          </button>
-          {!selectMode && (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              className="mr-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[color-mix(in_oklab,var(--status-error)_12%,transparent)] hover:text-[var(--status-error)]"
-              aria-label={`Delete ${c.title}`}
-              onClick={() => onDelete(c.id, c.title)}
-            >
-              <Trash2 className="h-3 w-3" />
-            </Button>
-          )}
-        </div>
-      ))}
-    </>
-  )
-}
-
-/** A single tool-call's status, expandable to its arguments and result —
- * used both for the live in-progress list and for the ones persisted onto a
- * finished message, so "what did it check and what came back" is never a
- * dead end. Uses a native <details> element rather than a controlled-state
- * accordion: no JS needed to track which pill is open. */
-function ToolCallPill({ name, status, args, result }: { name: string; status: "running" | "ok" | "error"; args?: unknown; result?: string }) {
-  const hasDetails = args !== undefined || !!result
-  const body = (
-    <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1 marker:content-none [&::-webkit-details-marker]:hidden">
-      {status === "running" ? (
-        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-brand-500" />
-      ) : status === "ok" ? (
-        <CheckCircle2 className="h-3 w-3 shrink-0 text-[var(--status-ok)]" />
-      ) : (
-        <AlertTriangle className="h-3 w-3 shrink-0 text-[var(--status-error)]" />
-      )}
-      <Wrench className="h-3 w-3 shrink-0 opacity-60" />
-      <span className="flex-1 truncate">{toolLabel(name)}</span>
-      {hasDetails && <ChevronDown className="h-3 w-3 shrink-0 opacity-50 transition-transform group-open:rotate-180" />}
-    </summary>
-  )
-  if (!hasDetails) {
-    return <div className="group w-fit animate-in rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] fade-in text-xs text-[var(--text-muted)]">{body}</div>
-  }
-  return (
-    <details className="group w-fit animate-in overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] fade-in text-xs text-[var(--text-muted)] open:w-full">
-      {body}
-      <div className="space-y-2 border-t border-[var(--border)] px-2.5 py-2">
-        {args !== undefined && (
-          <div>
-            <div className="mb-0.5 font-medium text-[var(--text-muted)]">Arguments</div>
-            <pre className="max-h-40 overflow-auto rounded-md bg-[var(--bg-muted)] p-1.5 font-mono text-[11px] whitespace-pre-wrap break-all">
-              {JSON.stringify(args, null, 2)}
-            </pre>
-          </div>
-        )}
-        {result && (
-          <div>
-            <div className="mb-0.5 font-medium text-[var(--text-muted)]">Result</div>
-            <pre className="max-h-40 overflow-auto rounded-md bg-[var(--bg-muted)] p-1.5 font-mono text-[11px] whitespace-pre-wrap break-all">{result}</pre>
-          </div>
-        )}
-      </div>
-    </details>
-  )
-}
-
-/** A reasoning model's chain-of-thought, collapsible like ToolCallPill — open
- * by default while actively thinking (no answer text yet), auto-collapsing
- * the moment the real answer starts, but never fighting a manual toggle the
- * reader already made. Modeled on the "Thinking… / Show thinking" pattern
- * modern chat UIs use for reasoning models. */
-function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
-  const [open, setOpen] = useState(active)
-  const userToggled = useRef(false)
-  useEffect(() => {
-    if (!active && !userToggled.current) setOpen(false)
-  }, [active])
-
-  return (
-    <details
-      open={open}
-      onToggle={(e) => {
-        userToggled.current = true
-        setOpen((e.target as HTMLDetailsElement).open)
-      }}
-      className="group mb-1.5 w-fit max-w-full animate-in overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] fade-in text-xs text-[var(--text-muted)] open:w-full"
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1 marker:content-none [&::-webkit-details-marker]:hidden">
-        {active ? (
-          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-brand-500" />
-        ) : (
-          <BrainCircuit className="h-3 w-3 shrink-0 opacity-60" />
-        )}
-        <span className="flex-1">{active ? "Thinking…" : "Thought process"}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 opacity-50 transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="max-h-48 overflow-auto border-t border-[var(--border)] px-2.5 py-2 whitespace-pre-wrap italic">{text}</div>
-    </details>
-  )
-}
-
-function ThinkingDots() {
-  return (
-    <span className="flex items-center gap-1 py-0.5" role="status" aria-label="Thinking">
-      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--text-muted)] [animation-delay:-0.3s]" />
-      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--text-muted)] [animation-delay:-0.15s]" />
-      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--text-muted)]" />
-    </span>
-  )
-}
-
-function CopyMessageButton({ content, onCopy }: { content: string; onCopy: (content: string) => void }) {
-  const [copied, flashCopied] = useCopiedFlag()
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="h-6 px-2 text-xs"
-      onClick={() => {
-        onCopy(content)
-        flashCopied()
-      }}
-    >
-      {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {copied ? "Copied" : "Copy"}
-    </Button>
   )
 }

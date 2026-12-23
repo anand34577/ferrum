@@ -1,10 +1,14 @@
 import { Suspense, useEffect, type ReactNode, type ReactElement } from "react"
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
+import { Compass } from "lucide-react"
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { AppShell } from "@/components/layout/AppShell"
 import { PageTransition } from "@/components/layout/PageTransition"
+import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorBoundary } from "@/components/ui/error-boundary"
+import { PageHeader } from "@/components/ui/page-header"
 import { CardSkeleton } from "@/components/ui/skeleton"
 import { api, onErrorCode } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -75,19 +79,51 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-/** The "/" route: redirects to this account's configured landing page (or
- * the org-wide default) when it isn't Fleet Overview, otherwise just renders
- * it. Shares the ["auth","preferences"] query with ThemeProvider, so this
- * costs no extra request. */
+// Which account's landing page has been used since this page was loaded or
+// they signed in. Module state, not a ref: HomeRoute unmounts on every
+// navigation, and that is exactly what this has to survive.
+let landedFor: string | null = null
+
+/** The "/" route: Fleet Overview — except on arrival, when it sends the
+ * account to its chosen landing page (or the org-wide default). Only on
+ * arrival: "Fleet Overview" in the sidebar is this same path, and redirecting
+ * every visit made that page unreachable for anyone with a landing page set.
+ * Shares the ["auth","preferences"] query with ThemeProvider, so this costs
+ * no extra request. */
 function HomeRoute() {
+  const { user } = useAuth()
   const query = useQuery({
     queryKey: ["auth", "preferences"],
     queryFn: () => api.get<{ landingPage?: string }>("/auth/me/preferences"),
     staleTime: 60_000,
   })
   const landing = query.data?.landingPage
-  if (landing && landing !== "/") return <Navigate to={landing} replace />
+  const arriving = landedFor !== user?.id
+  useEffect(() => {
+    if (query.isFetched) landedFor = user?.id ?? null
+  }, [query.isFetched, user?.id])
+  if (arriving && query.isLoading) return <PageFallback />
+  if (arriving && landing && landing !== "/") return <Navigate to={landing} replace />
   return <OverviewPage />
+}
+
+function NotFoundPage() {
+  const { pathname } = useLocation()
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Page not found" icon={Compass} />
+      <EmptyState
+        icon={Compass}
+        title={`Nothing in Ferrum lives at ${pathname}`}
+        description="The link may be old or mistyped."
+        action={
+          <Link to="/">
+            <Button>Go to Fleet Overview</Button>
+          </Link>
+        }
+      />
+    </div>
+  )
 }
 
 /** A blocked-by-2FA-policy response (see requireTOTPEnrolled server-side)
@@ -112,6 +148,13 @@ export default function App() {
   const { user, needsSetup, loading } = useAuth()
   const location = useLocation()
   useEnforceTOTPEnrollment()
+  const signedOut = !loading && !user
+  useEffect(() => {
+    // Anywhere else counts as having arrived, too: opening /inventory and
+    // then clicking Fleet Overview must show Fleet Overview.
+    if (signedOut) landedFor = null
+    else if (user && location.pathname !== "/") landedFor = user.id
+  }, [signedOut, user, location.pathname])
 
   if (loading) {
     return (
@@ -159,7 +202,7 @@ export default function App() {
           <Route path="/audit" element={route(<AuditPage />, true)} />
           <Route path="/settings" element={route(<SettingsPage />, true)} />
           <Route path="/profile" element={route(<ProfilePage />)} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={route(<NotFoundPage />)} />
         </Routes>
       </ErrorBoundary>
     </AppShell>

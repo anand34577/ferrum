@@ -17,6 +17,8 @@ import { Meter } from "@/components/ui/meter"
 import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, type CephOSD, type CephPool, type CephStatus, type ClusterResource, type ConnectionInventory } from "@/lib/api"
+import { AdminOnly } from "@/lib/auth"
+import { veOnly } from "@/lib/fleet"
 import { chartToneFor } from "@/lib/fleet"
 import { formatBytes, formatPercentFine } from "@/lib/utils"
 
@@ -34,6 +36,7 @@ export function StoragePage() {
   const { data: inventory, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
     queryFn: () => api.get<ConnectionInventory[]>("/inventory/"),
+    select: veOnly,
     refetchInterval: 30_000,
   })
 
@@ -288,7 +291,7 @@ export function StoragePage() {
               wall of buttons once a fleet had more than a handful of
               connections. The dialog's own Connection picker (shown once
               there's more than one) replaces the per-connection button. */}
-          {storageGroups.length > 0 && <CreateStorageDialog groups={storageGroups} />}
+          {storageGroups.length > 0 && <AdminOnly><CreateStorageDialog groups={storageGroups} /></AdminOnly>}
         </CardHeader>
         <CardContent>
           <DataTable storageKey="storage-1" columns={columns} data={localPools} searchPlaceholder="Search local storage..." emptyMessage="No local storage found." />

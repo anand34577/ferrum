@@ -3,10 +3,14 @@ export class ApiError extends Error {
   /** Machine-readable error code (e.g. "totp_required") — set only for the
    * handful of errors the UI needs to branch on, not every 4xx. */
   code?: string
-  constructor(status: number, message: string, code?: string) {
+  /** The original technical error behind a plain-language message, when the
+   * server chose to share it (connection tests). */
+  detail?: string
+  constructor(status: number, message: string, code?: string, detail?: string) {
     super(message)
     this.status = status
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -71,6 +75,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       res.status,
       (typeof data?.error === "string" && data.error) || res.statusText || `Request failed (HTTP ${res.status})`,
       data?.code,
+      typeof data?.detail === "string" ? data.detail : undefined,
     )
   }
   return data as T
@@ -143,8 +148,14 @@ export interface ClusterResource {
 export interface ConnectionInventory {
   connectionId: string
   name: string
+  /** A Backup Server ("pbs") has no nodes or guests — see veOnly in fleet.ts. */
+  type: "pve" | "pbs"
   online: boolean
+  /** What went wrong, in plain words; errorDetail is the original error. */
   error?: string
+  errorDetail?: string
+  /** The host hasn't answered yet; resources, if any, are the previous ones. */
+  slow?: boolean
   resources?: ClusterResource[]
 }
 
@@ -152,10 +163,15 @@ export interface ConnectionInventory {
 export interface FleetOverviewConn {
   connectionId: string
   name: string
+  type: "pve" | "pbs"
   host: string
   port: number
   online: boolean
   error?: string
+  errorDetail?: string
+  slow?: boolean
+  /** Backup Servers only. */
+  datastores?: number
   latencyMs?: number
   checkedAt: string
   cluster?: { name: string; quorate: boolean; nodes: number }
@@ -694,6 +710,8 @@ export interface AlertRule {
   metric: string
   connectionId?: string
   threshold: number
+  /** How long the condition has to last before the alert fires; 0 = at once. */
+  durationMinutes: number
   severity: string
   enabled: boolean
   createdAt: string
@@ -886,6 +904,8 @@ export interface ConnectionHealth {
   connectionName: string
   status: "up" | "down"
   lastError?: string
+  /** lastError in plain words. */
+  message?: string
   since: string
   updatedAt: string
 }
