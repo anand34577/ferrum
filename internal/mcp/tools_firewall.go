@@ -42,14 +42,14 @@ type addGuestFirewallRuleArgs struct {
 }
 
 func toolAddGuestFirewallRule(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a addGuestFirewallRuleArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 || a.Direction == "" || a.Action == "" {
 		return errorResult("connectionId, node, type, vmid, direction, and action are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -66,14 +66,14 @@ type addNodeFirewallRuleArgs struct {
 }
 
 func toolAddNodeFirewallRule(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a addNodeFirewallRuleArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Direction == "" || a.Action == "" {
 		return errorResult("connectionId, node, direction, and action are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -90,14 +90,14 @@ type addClusterFirewallRuleArgs struct {
 }
 
 func toolAddClusterFirewallRule(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a addClusterFirewallRuleArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Direction == "" || a.Action == "" {
 		return errorResult("connectionId, direction, and action are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -116,14 +116,14 @@ type aliasArgs struct {
 }
 
 func toolAddFirewallAlias(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a aliasArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Name == "" || a.CIDR == "" {
 		return errorResult("connectionId, name, and cidr are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -141,14 +141,14 @@ type ipsetArgs struct {
 }
 
 func toolAddFirewallIPSet(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a ipsetArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Name == "" {
 		return errorResult("connectionId and name are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -167,14 +167,14 @@ type ipsetEntryArgs struct {
 }
 
 func toolAddFirewallIPSetEntry(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a ipsetEntryArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.SetName == "" || a.CIDR == "" {
 		return errorResult("connectionId, setName, and cidr are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -186,14 +186,14 @@ func toolAddFirewallIPSetEntry(ctx context.Context, s *Server, user *auth.User, 
 }
 
 func toolCreateFirewallSecurityGroup(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a ipsetArgs // same shape: connectionId, name, comment
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Name == "" {
 		return errorResult("connectionId and name are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -211,14 +211,14 @@ type securityGroupRuleArgs struct {
 }
 
 func toolAddSecurityGroupRule(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a securityGroupRuleArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.GroupName == "" || a.Direction == "" || a.Action == "" {
 		return errorResult("connectionId, groupName, direction, and action are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -235,14 +235,14 @@ type guestFirewallOptionsArgs struct {
 }
 
 func toolUpdateGuestFirewallOptions(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a guestFirewallOptionsArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 {
 		return errorResult("connectionId, node, type, and vmid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -259,14 +259,14 @@ type clusterFirewallOptionsArgs struct {
 }
 
 func toolUpdateClusterFirewallOptions(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a clusterFirewallOptionsArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}

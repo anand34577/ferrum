@@ -3,11 +3,13 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 
 	"ferrum/internal/auth"
 	"ferrum/internal/connections"
+	"ferrum/internal/pve"
 	"ferrum/internal/store"
 )
 
@@ -45,10 +47,23 @@ func New(resolver *connections.Resolver, db *store.DB, audit AuditFunc, record R
 	return &Server{resolver: resolver, db: db, audit: audit, record: record}
 }
 
+// clientFor is the only way a tool gets hold of a connection, which makes it
+// the place where access is enforced: every caller has to say how much its
+// work requires.
+func (s *Server) clientFor(ctx context.Context, user *auth.User, connID string, need auth.AccessLevel) (*pve.Client, error) {
+	have := user.AccessTo(connID)
+	if have < auth.AccessViewer {
+		return nil, connections.ErrNotFound
+	}
+	if have < need {
+		return nil, fmt.Errorf("this needs %s access to the cluster, and the user has %s", need, have)
+	}
+	return s.resolver.ClientFor(ctx, connID)
+}
+
 // Handle processes one JSON-RPC request. user is the identity resolved from
 // the caller's API key (see internal/api's mcpAuth) — passed through to
-// tools so mutating ones (guest_power_action) can enforce admin-only, the
-// same rule requireAdminForMutations applies to the regular REST API.
+// tools, which act with exactly the rights that user has in the app.
 func (s *Server) Handle(ctx context.Context, user *auth.User, body []byte) response {
 	var req request
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -74,7 +89,7 @@ func (s *Server) Handle(ctx context.Context, user *auth.User, body []byte) respo
 		// Handle over HTTP should treat a nil-ID response as "204 No Content".
 		return response{JSONRPC: "2.0"}
 	case "tools/list":
-		return resultResponse(req.ID, toolsListResult{Tools: ToolDefinitions()})
+		return resultResponse(req.ID, toolsListResult{Tools: ToolsFor(user)})
 	case "tools/call":
 		return s.handleToolCall(ctx, user, req)
 	default:

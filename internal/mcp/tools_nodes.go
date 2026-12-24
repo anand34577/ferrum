@@ -13,14 +13,14 @@ import (
 // Changing tools: node operations. Registered in tools_actions.go.
 
 func toolWakeOnLan(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a nodeArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" {
 		return errorResult("connectionId and node are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -33,14 +33,14 @@ func toolWakeOnLan(ctx context.Context, s *Server, user *auth.User, args json.Ra
 }
 
 func toolStartAllGuests(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a nodeArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" {
 		return errorResult("connectionId and node are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -53,14 +53,14 @@ func toolStartAllGuests(ctx context.Context, s *Server, user *auth.User, args js
 }
 
 func toolStopAllGuests(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a nodeArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" {
 		return errorResult("connectionId and node are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -85,7 +85,7 @@ type nodeServiceArgs struct {
 }
 
 func toolNodeServiceAction(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a nodeServiceArgs
@@ -95,7 +95,7 @@ func toolNodeServiceAction(ctx context.Context, s *Server, user *auth.User, args
 	if !allowedNodeServiceActions[a.Action] {
 		return errorResult("action must be one of: start, restart, reload (stop is not exposed here)")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -107,14 +107,14 @@ func toolNodeServiceAction(ctx context.Context, s *Server, user *auth.User, args
 }
 
 func toolAptRefresh(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a nodeArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" {
 		return errorResult("connectionId and node are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -126,14 +126,14 @@ func toolAptRefresh(ctx context.Context, s *Server, user *auth.User, args json.R
 }
 
 func toolAptUpgrade(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a nodeArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" {
 		return errorResult("connectionId and node are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}

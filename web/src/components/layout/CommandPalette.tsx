@@ -33,7 +33,7 @@ import {
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { api, type ClusterResource, type ConnectionInventory } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { useTheme, type ThemePreference } from "@/lib/theme"
 import { prefetchRoute } from "@/lib/routes"
 
@@ -51,8 +51,8 @@ const pages = [
   { to: "/alerts", label: "Alerts", icon: AlertTriangle },
   { to: "/tasks", label: "Task Center", icon: Terminal },
   { to: "/ai-assistant", label: "AI Assistant", icon: Sparkles },
-  { to: "/cluster", label: "Cluster & SDN", icon: GitBranch, adminOnly: true },
-  { to: "/bulk-operations", label: "Bulk Operations", icon: Layers3, adminOnly: true },
+  { to: "/cluster", label: "Cluster & SDN", icon: GitBranch, needs: "manager" as const },
+  { to: "/bulk-operations", label: "Bulk Operations", icon: Layers3, needs: "operator" as const },
   { to: "/connections", label: "Connections", icon: Network, adminOnly: true },
   { to: "/users", label: "Users", icon: Users, adminOnly: true },
   { to: "/webhooks", label: "Webhooks", icon: Webhook, adminOnly: true },
@@ -170,7 +170,7 @@ export function CommandPalette() {
     return out
   }, [inventory])
 
-  const visiblePages = useMemo(() => pages.filter((p) => !p.adminOnly || user?.isAdmin), [user?.isAdmin])
+  const visiblePages = useMemo(() => pages.filter((p) => (p.adminOnly ? user?.isAdmin : isAllowed(user, p.needs ?? "none"))), [user])
 
   // A shared shape for either source: while there's a query, the ranked
   // cross-connection /search results (every configured connection, not just

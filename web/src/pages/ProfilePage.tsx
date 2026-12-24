@@ -17,8 +17,8 @@ import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { api, ApiError } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import { api, ApiError, type User } from "@/lib/api"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { copyText } from "@/lib/clipboard"
 
 interface PersonalPreferences {
@@ -46,14 +46,21 @@ const LANDING_PAGES = [
 // couldn't previously land there. Non-admins never see these (the routes
 // themselves redirect non-admins).
 const ADMIN_LANDING_PAGES = [
-  { value: "/cluster", label: "Cluster & SDN" },
   { value: "/connections", label: "Connections" },
-  { value: "/bulk-operations", label: "Bulk Operations" },
   { value: "/users", label: "Users" },
   { value: "/webhooks", label: "Webhooks" },
   { value: "/audit", label: "Audit Log" },
   { value: "/settings", label: "Settings" },
 ]
+
+function landingPages(user: User | null) {
+  return [
+    ...LANDING_PAGES,
+    ...(isAllowed(user, "manager") ? [{ value: "/cluster", label: "Cluster & SDN" }] : []),
+    ...(isAllowed(user, "operator") ? [{ value: "/bulk-operations", label: "Bulk Operations" }] : []),
+    ...(user?.isAdmin ? ADMIN_LANDING_PAGES : []),
+  ]
+}
 
 /** Personal notification opt-in and landing page — shares the
  * ["auth","preferences"] query key with ThemeProvider/AppearanceCard, so
@@ -121,7 +128,7 @@ function PersonalPreferencesForm({ initial }: { initial: PersonalPreferences }) 
         <Select value={form.landingPage || "/"} onValueChange={(v) => update({ ...form, landingPage: v })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
-            {(user?.isAdmin ? [...LANDING_PAGES, ...ADMIN_LANDING_PAGES] : LANDING_PAGES).map((p) => (
+            {landingPages(user).map((p) => (
               <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
             ))}
           </SelectContent>

@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type ClusterResource, type ConnectionInventory, type HAGroup, type HARule, type HAResource, type HAStatus } from "@/lib/api"
+import { ConnectionScope, isAllowed, useAuth } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 
 function haStateVariant(state?: string): "ok" | "warn" | "error" | "default" {
@@ -48,6 +49,8 @@ export function HAPage() {
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []
+  const { user } = useAuth()
+  const manageable = connections.filter((c) => isAllowed(user, "manager", c.connectionId))
 
   const resourceQueries = useQueries({
     queries: connections.map((c) => ({
@@ -234,7 +237,7 @@ export function HAPage() {
         />
       ) : (
         <>
-          <CollapsibleCard adminOnly title="Add HA resource">
+          <CollapsibleCard needs="manager" title="Add HA resource">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -243,7 +246,7 @@ export function HAPage() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {connections.map((c) => (
+                      {manageable.map((c) => (
                         <SelectItem key={c.connectionId} value={c.connectionId}>{c.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -293,7 +296,7 @@ export function HAPage() {
               </Button>
           </CollapsibleCard>
 
-          <CollapsibleCard adminOnly title="Create HA group">
+          <CollapsibleCard needs="manager" title="Create HA group">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -302,7 +305,7 @@ export function HAPage() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {connections.map((c) => (
+                      {manageable.map((c) => (
                         <SelectItem key={c.connectionId} value={c.connectionId}>{c.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -338,7 +341,7 @@ export function HAPage() {
               </Button>
           </CollapsibleCard>
 
-          <CollapsibleCard adminOnly title="Add node-affinity rule">
+          <CollapsibleCard needs="manager" title="Add node-affinity rule">
               <p className="mb-3 text-xs text-[var(--text-muted)]">
                 Proxmox 9's HA rules — pins one or more resources to a set of nodes. Only meaningful on Proxmox 9; older clusters use groups instead.
               </p>
@@ -350,7 +353,7 @@ export function HAPage() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {connections.map((c) => (
+                      {manageable.map((c) => (
                         <SelectItem key={c.connectionId} value={c.connectionId}>{c.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -385,7 +388,8 @@ export function HAPage() {
           </CollapsibleCard>
 
           {connections.map((c, i) => (
-            <Card key={c.connectionId}>
+            <ConnectionScope key={c.connectionId} id={c.connectionId}>
+            <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4" /> {c.name}
@@ -441,7 +445,7 @@ export function HAPage() {
                             <span className="text-xs text-[var(--text-muted)] tabular">relocate×{res.max_relocate}</span>
                           )}
                           <Hint label="Remove from HA">
-                            <Button adminOnly
+                            <Button needs="manager"
                               size="icon"
                               variant="ghost-danger"
                               aria-label={`Remove ${res.sid} from HA`}
@@ -470,7 +474,7 @@ export function HAPage() {
                           {g.nofailback === 1 && <Badge variant="default">No failback</Badge>}
                           <span className="break-all font-mono text-xs text-[var(--text-muted)]">{g.nodes}</span>
                           <Hint label="Delete group">
-                            <Button adminOnly
+                            <Button needs="manager"
                               size="icon"
                               variant="ghost-danger"
                               aria-label={`Delete group ${g.group}`}
@@ -511,7 +515,7 @@ export function HAPage() {
                           {rule.resources != null && <span className="break-all font-mono text-xs text-[var(--text-muted)]">{String(rule.resources)}</span>}
                           {rule.nodes != null && <span className="break-all font-mono text-xs text-[var(--text-muted)]">→ {String(rule.nodes)}</span>}
                           <Hint label="Delete rule">
-                            <Button adminOnly
+                            <Button needs="manager"
                               size="icon"
                               variant="ghost-danger"
                               aria-label={`Delete rule ${rule.rule as string}`}
@@ -527,6 +531,7 @@ export function HAPage() {
                 </div>
               </CardContent>
             </Card>
+            </ConnectionScope>
           ))}
         </>
       )}

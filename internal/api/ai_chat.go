@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"ferrum/internal/auth"
 	"ferrum/internal/mcp"
 )
 
@@ -30,7 +31,7 @@ Scope: you help ONLY with this application and the user's Proxmox/Ferrum-managed
 
 If a request is unrelated to this domain — general programming help or code samples in a general-purpose language, trivia, personal advice, creative writing, math homework, etc. — do NOT answer it, not even briefly or as a courtesy before redirecting. Refuse immediately, in one short sentence, and say what you can help with instead. Never produce unrelated code, explanations, or examples "just this once."
 
-Tools: you have tools to query the user's real, live infrastructure (connections, nodes, guests, storage, pools, alerts, cluster status) and — for administrators only — to start/stop/reboot a guest. ALWAYS call a tool to look up current data before answering a question about the user's actual infrastructure; never guess or invent connection IDs, node names, VMIDs, or statuses. If a mutating tool call is rejected for lacking admin rights, say so plainly rather than pretending it succeeded.
+Tools: you have tools to query the user's real, live infrastructure (connections, nodes, guests, storage, pools, alerts, cluster status) and, depending on what the user may do on each cluster, to change it. ALWAYS call a tool to look up current data before answering a question about the user's actual infrastructure; never guess or invent connection IDs, node names, VMIDs, or statuses. If a tool call is rejected because the user lacks access, say so plainly rather than pretending it succeeded.
 
 Style: be concise and technical. Use markdown — lists and fenced code blocks — when it improves clarity, but don't pad answers with filler.`
 
@@ -374,7 +375,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	// Tools the caller couldn't use anyway are not worth offering: the model
 	// would only promise what then gets refused.
-	readOnly := req.ReadOnly || user == nil || !user.IsAdmin
+	readOnly := req.ReadOnly || user.HighestAccess() < auth.AccessOperator
 
 	clearWriteDeadline(w)
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -413,7 +414,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
-	tools := buildToolDefs(readOnly)
+	tools := buildToolDefs(user, readOnly)
 	toolsSupported := true
 	var finalContent string
 	var finalAlreadyStreamed bool
@@ -645,8 +646,8 @@ func looksLikeLeakedToolCall(content string) bool {
 
 // buildToolDefs converts the shared MCP tool catalog into the OpenAI
 // "tools" (function-calling) schema — one definition, two consumers.
-func buildToolDefs(readOnly bool) []map[string]any {
-	defs := mcp.ToolDefinitions()
+func buildToolDefs(user *auth.User, readOnly bool) []map[string]any {
+	defs := mcp.ToolsFor(user)
 	out := make([]map[string]any, 0, len(defs))
 	for _, t := range defs {
 		if readOnly && !mcp.IsReadOnly(t.Name) {

@@ -17,7 +17,7 @@ import { Meter } from "@/components/ui/meter"
 import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, type CephOSD, type CephPool, type CephStatus, type ClusterResource, type ConnectionInventory } from "@/lib/api"
-import { AdminOnly } from "@/lib/auth"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 import { chartToneFor } from "@/lib/fleet"
 import { formatBytes, formatPercentFine } from "@/lib/utils"
@@ -32,6 +32,7 @@ const TYPE_COLORS = [
 ]
 
 export function StoragePage() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const { data: inventory, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ["inventory"],
@@ -51,7 +52,7 @@ export function StoragePage() {
     connName: c.name,
     nodes: Array.from(new Set((c.resources ?? []).filter((r) => r.type === "node").map((r) => r.node))),
   }))
-  const storageGroups = nodesByConn.filter((t) => t.nodes.length > 0)
+  const storageGroups = nodesByConn.filter((t) => t.nodes.length > 0 && isAllowed(user, "manager", t.connId))
 
   const cephQueries = useQueries({
     queries: firstNodeByConn
@@ -291,7 +292,7 @@ export function StoragePage() {
               wall of buttons once a fleet had more than a handful of
               connections. The dialog's own Connection picker (shown once
               there's more than one) replaces the per-connection button. */}
-          {storageGroups.length > 0 && <AdminOnly><CreateStorageDialog groups={storageGroups} /></AdminOnly>}
+          {storageGroups.length > 0 && <CreateStorageDialog groups={storageGroups} />}
         </CardHeader>
         <CardContent>
           <DataTable storageKey="storage-1" columns={columns} data={localPools} searchPlaceholder="Search local storage..." emptyMessage="No local storage found." />

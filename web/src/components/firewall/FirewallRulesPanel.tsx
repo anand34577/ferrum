@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type FirewallRule } from "@/lib/api"
-import { useIsAdmin } from "@/lib/auth"
+import { useAllowed } from "@/lib/auth"
 
 const emptyForm = { type: "in", action: "ACCEPT", source: "", dest: "", proto: "", dport: "", macro: "", comment: "" }
 
@@ -22,7 +22,7 @@ const emptyForm = { type: "in", action: "ACCEPT", source: "", dest: "", proto: "
  * this is written once and reused for all three instead of copy-pasted. */
 export function FirewallRulesPanel({ basePath, queryKey }: { basePath: string; queryKey: unknown[] }) {
   const queryClient = useQueryClient()
-  const isAdmin = useIsAdmin()
+  const canManage = useAllowed("manager")
   const confirm = useConfirm()
   const rulesQuery = useQuery({
     queryKey,
@@ -131,7 +131,7 @@ export function FirewallRulesPanel({ basePath, queryKey }: { basePath: string; q
         header: "",
         cell: (c) => (
           <Hint label="Delete rule">
-            <Button adminOnly
+            <Button needs="manager"
               size="icon"
               variant="ghost"
               aria-label={`Delete rule ${c.row.original.pos}`}
@@ -150,7 +150,7 @@ export function FirewallRulesPanel({ basePath, queryKey }: { basePath: string; q
 
   return (
     <div className="space-y-3">
-      <Button adminOnly size="sm" variant="secondary" onClick={() => setShowForm((s) => !s)}>
+      <Button needs="manager" size="sm" variant="secondary" onClick={() => setShowForm((s) => !s)}>
         <Plus className="h-3.5 w-3.5" /> Add rule
       </Button>
       {showForm && (
@@ -218,7 +218,7 @@ export function FirewallRulesPanel({ basePath, queryKey }: { basePath: string; q
           loading={rulesQuery.isLoading}
           searchPlaceholder="Search rules..."
           emptyMessage="No rules configured — add one to start filtering traffic."
-          selection={!isAdmin ? undefined : {
+          selection={!canManage ? undefined : {
             rowId: (r) => String(r.pos),
             selected,
             onSelectedChange: setSelected,

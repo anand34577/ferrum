@@ -44,6 +44,9 @@ func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
 		}
+		if !userFromContext(r).CanSee(c.ID) {
+			continue
+		}
 		conns = append(conns, c)
 	}
 	rows.Close()

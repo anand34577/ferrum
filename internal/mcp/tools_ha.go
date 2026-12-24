@@ -18,14 +18,14 @@ type addHAResourceArgs struct {
 }
 
 func toolAddHAResource(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a addHAResourceArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.SID == "" {
 		return errorResult("connectionId and sid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -50,14 +50,14 @@ type updateHAResourceArgs struct {
 }
 
 func toolUpdateHAResource(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a updateHAResourceArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.SID == "" {
 		return errorResult("connectionId and sid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -91,14 +91,14 @@ type createHAGroupArgs struct {
 }
 
 func toolCreateHAGroup(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createHAGroupArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Group == "" || a.Nodes == "" {
 		return errorResult("connectionId, group, and nodes are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -120,14 +120,14 @@ type haOptionsArgs struct {
 }
 
 func toolUpdateHAGroup(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a haOptionsArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.ID == "" {
 		return errorResult("connectionId and id (the group name) are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -139,14 +139,14 @@ func toolUpdateHAGroup(ctx context.Context, s *Server, user *auth.User, args jso
 }
 
 func toolCreateHARule(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a haOptionsArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.ID == "" {
 		return errorResult("connectionId and id are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -158,14 +158,14 @@ func toolCreateHARule(ctx context.Context, s *Server, user *auth.User, args json
 }
 
 func toolUpdateHARule(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a haOptionsArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.ID == "" {
 		return errorResult("connectionId and id are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}

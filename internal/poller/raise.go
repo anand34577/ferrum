@@ -102,7 +102,7 @@ func (e *AlertEvaluator) raiseAlert(ctx context.Context, in alertInput) {
 		},
 	})
 	if !in.NoEmail {
-		e.send("["+strings.ToUpper(in.Severity)+"] "+in.ResourceName, in.Message)
+		e.send(in.Conn.ID, "["+strings.ToUpper(in.Severity)+"] "+in.ResourceName, in.Message)
 	}
 }
 
@@ -116,11 +116,11 @@ func (e *AlertEvaluator) publish(evt events.Event) {
 // send hands a notification to Gotify/SMTP without blocking the poll. It
 // runs on a background context, not the tick's: that one may already be near
 // its deadline by the time an SMTP round trip would need it.
-func (e *AlertEvaluator) send(title, message string) {
+func (e *AlertEvaluator) send(connID, title, message string) {
 	if e.notifier == nil {
 		return
 	}
-	emails := e.optedInEmails(context.Background())
+	emails := e.optedInEmails(context.Background(), connID)
 	go func() {
 		e.notifySem <- struct{}{}
 		defer func() { <-e.notifySem }()

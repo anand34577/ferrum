@@ -72,7 +72,7 @@ func TestHandleNotificationHasNoResponseBody(t *testing.T) {
 
 func TestHandleToolsList(t *testing.T) {
 	s := newTestServer(t)
-	resp := s.Handle(context.Background(), nil, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	resp := s.Handle(context.Background(), &auth.User{IsAdmin: true}, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 	if resp.Error != nil {
 		t.Fatalf("unexpected error: %+v", resp.Error)
 	}

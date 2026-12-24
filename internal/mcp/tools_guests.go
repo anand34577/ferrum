@@ -29,14 +29,14 @@ type createVMArgs struct {
 }
 
 func toolCreateVM(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createVMArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Cores <= 0 || a.MemoryMB <= 0 {
 		return errorResult("connectionId, node, cores, and memoryMb are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -75,14 +75,14 @@ type createLXCArgs struct {
 }
 
 func toolCreateLXC(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createLXCArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Cores <= 0 || a.MemoryMB <= 0 || a.Template == "" {
 		return errorResult("connectionId, node, cores, memoryMb, and template are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -114,14 +114,14 @@ type cloneGuestArgs struct {
 }
 
 func toolCloneGuest(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a cloneGuestArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 || a.NewID == 0 {
 		return errorResult("connectionId, node, type, vmid, and newId are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -135,12 +135,12 @@ func toolCloneGuest(ctx context.Context, s *Server, user *auth.User, args json.R
 	return textResult(fmt.Sprintf("clone of %s/%d to new VMID %d started — task %s", a.Type, a.VMID, a.NewID, upid))
 }
 
-func toolListSnapshots(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolListSnapshots(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a guestArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 {
 		return errorResult("connectionId, node, type, and vmid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -159,14 +159,14 @@ type createSnapshotArgs struct {
 }
 
 func toolCreateSnapshot(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createSnapshotArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 || a.Name == "" {
 		return errorResult("connectionId, node, type, vmid, and name are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessOperator)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -184,14 +184,14 @@ type rollbackSnapshotArgs struct {
 }
 
 func toolRollbackSnapshot(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a rollbackSnapshotArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 || a.SnapshotName == "" {
 		return errorResult("connectionId, node, type, vmid, and snapshotName are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessOperator)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -204,14 +204,14 @@ func toolRollbackSnapshot(ctx context.Context, s *Server, user *auth.User, args 
 }
 
 func toolUnlockGuest(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a guestArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 {
 		return errorResult("connectionId, node, type, and vmid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -223,14 +223,14 @@ func toolUnlockGuest(ctx context.Context, s *Server, user *auth.User, args json.
 }
 
 func toolSetGuestTemplate(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a guestArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 {
 		return errorResult("connectionId, node, type, and vmid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}

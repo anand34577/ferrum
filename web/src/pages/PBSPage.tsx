@@ -34,7 +34,7 @@ import {
   type PBSTaskStatus,
   type PBSVerifyJob,
 } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { formatBytes } from "@/lib/utils"
 
 function countTotals(counts?: PBSCounts) {
@@ -47,7 +47,6 @@ function countTotals(counts?: PBSCounts) {
 
 export function PBSPage() {
   const { user } = useAuth()
-  const isAdmin = !!user?.isAdmin
   const queryClient = useQueryClient()
 
   const connectionsQuery = useQuery({
@@ -134,7 +133,7 @@ export function PBSPage() {
           ) : (
             <div className="space-y-3">
               {(storesQuery.data ?? []).map((ds) => (
-                <DatastoreCard key={`${activeConnId}/${ds.store}`} connId={activeConnId} ds={ds} isAdmin={isAdmin} />
+                <DatastoreCard key={`${activeConnId}/${ds.store}`} connId={activeConnId} ds={ds} canManage={isAllowed(user, "manager", activeConnId)} />
               ))}
             </div>
           )}
@@ -144,7 +143,7 @@ export function PBSPage() {
   )
 }
 
-function DatastoreCard({ connId, ds, isAdmin }: { connId: string; ds: PBSDatastore; isAdmin: boolean }) {
+function DatastoreCard({ connId, ds, canManage }: { connId: string; ds: PBSDatastore; canManage: boolean }) {
   const store = ds.store
   const total = ds.total ?? 0
   const used = ds.used ?? 0
@@ -199,14 +198,14 @@ function DatastoreCard({ connId, ds, isAdmin }: { connId: string; ds: PBSDatasto
             <TabsTrigger value="jobs">Jobs</TabsTrigger>
           </TabsList>
           <TabsContent value="content">
-            <ContentTab connId={connId} store={store} isAdmin={isAdmin} />
+            <ContentTab connId={connId} store={store} canManage={canManage} />
           </TabsContent>
           <TabsContent value="maintenance">
             <MaintenanceTab
               connId={connId}
               store={store}
               gcStatus={ds["gc-status"]}
-              isAdmin={isAdmin}
+              canManage={canManage}
               gcUpid={gcUpid}
               setGcUpid={setGcUpid}
               settledRef={gcSettledRef}
@@ -215,7 +214,7 @@ function DatastoreCard({ connId, ds, isAdmin }: { connId: string; ds: PBSDatasto
             />
           </TabsContent>
           <TabsContent value="jobs">
-            <JobsTab connId={connId} store={store} isAdmin={isAdmin} />
+            <JobsTab connId={connId} store={store} canManage={canManage} />
           </TabsContent>
         </Tabs>
       </CardContent>
@@ -226,7 +225,7 @@ function DatastoreCard({ connId, ds, isAdmin }: { connId: string; ds: PBSDatasto
 // Backup groups in one datastore. Prune lives here rather than on the
 // Maintenance tab because the API's prune endpoint requires a backupType +
 // backupId — there is no whole-store prune to call.
-function ContentTab({ connId, store, isAdmin }: { connId: string; store: string; isAdmin: boolean }) {
+function ContentTab({ connId, store, canManage }: { connId: string; store: string; canManage: boolean }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
 
@@ -317,7 +316,7 @@ function ContentTab({ connId, store, isAdmin }: { connId: string; store: string;
         ),
       },
     ]
-    if (isAdmin)
+    if (canManage)
       cols.push({
         id: "actions",
         header: "",
@@ -332,7 +331,7 @@ function ContentTab({ connId, store, isAdmin }: { connId: string; store: string;
       })
     return cols
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin])
+  }, [canManage])
 
   function closePrune(open: boolean) {
     if (!open) setPruneTarget(null)
@@ -402,7 +401,7 @@ function MaintenanceTab({
   connId,
   store,
   gcStatus,
-  isAdmin,
+  canManage,
   gcUpid,
   setGcUpid,
   settledRef,
@@ -412,7 +411,7 @@ function MaintenanceTab({
   connId: string
   store: string
   gcStatus?: PBSGCStatus
-  isAdmin: boolean
+  canManage: boolean
   // The UPID returned by the GC start call — while set, its task status is
   // polled every 3s, but only for as long as the task reports "running".
   // Lifted into DatastoreCard so it survives this tab unmounting/remounting.
@@ -466,10 +465,10 @@ function MaintenanceTab({
 
   return (
     <div className="space-y-4">
-      {!isAdmin && <p className="text-sm text-[var(--text-muted)]">Ask an admin to run maintenance actions.</p>}
+      {!canManage && <p className="text-sm text-[var(--text-muted)]">Maintenance needs manager access to this server.</p>}
 
       <div className="flex flex-wrap items-center gap-3">
-        {isAdmin && (
+        {canManage && (
           <Button size="sm" loading={startGc.isPending} onClick={() => startGc.mutate()}>
             Start Garbage Collection
           </Button>
@@ -536,7 +535,7 @@ function MaintenanceTab({
   )
 }
 
-function JobsTab({ connId, store, isAdmin }: { connId: string; store: string; isAdmin: boolean }) {
+function JobsTab({ connId, store, canManage }: { connId: string; store: string; canManage: boolean }) {
   const confirm = useConfirm()
 
   const syncQuery = useQuery({
@@ -605,7 +604,7 @@ function JobsTab({ connId, store, isAdmin }: { connId: string; store: string; is
         cell: (c) => <span className="font-mono text-xs tabular">{c.getValue<string>() || "—"}</span>,
       },
     ]
-    if (isAdmin)
+    if (canManage)
       cols.push({
         id: "actions",
         header: "",
@@ -627,7 +626,7 @@ function JobsTab({ connId, store, isAdmin }: { connId: string; store: string; is
       })
     return cols
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin, runJob.isPending, runJob.variables, store])
+  }, [canManage, runJob.isPending, runJob.variables, store])
 
   const verifyColumns = useMemo<ColumnDef<PBSVerifyJob>[]>(() => {
     const cols: ColumnDef<PBSVerifyJob>[] = [
@@ -647,7 +646,7 @@ function JobsTab({ connId, store, isAdmin }: { connId: string; store: string; is
         cell: (c) => <span className="font-mono text-xs tabular">{c.getValue<string>() || "—"}</span>,
       },
     ]
-    if (isAdmin)
+    if (canManage)
       cols.push({
         id: "actions",
         header: "",
@@ -669,7 +668,7 @@ function JobsTab({ connId, store, isAdmin }: { connId: string; store: string; is
       })
     return cols
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin, runJob.isPending, runJob.variables, store])
+  }, [canManage, runJob.isPending, runJob.variables, store])
 
   return (
     <div className="space-y-5">

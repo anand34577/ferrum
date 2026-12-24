@@ -86,6 +86,9 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
 		}
+		if !userFromContext(r).CanSee(c.ID) {
+			continue
+		}
 		c.VerifyTLS = verify == 1
 		c.BehindReverseProxy = reverse == 1
 		out = append(out, c)

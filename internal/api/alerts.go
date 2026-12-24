@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"ferrum/internal/auth"
 	"ferrum/internal/poller"
 )
 
@@ -49,6 +51,9 @@ func (s *Server) listAlertRules(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(&ru.ID, &ru.Name, &ru.Metric, &ru.ConnectionID, &ru.Threshold, &ru.Severity, &enabled, &ru.DurationMinutes, &ru.CreatedAt); err != nil {
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
+		}
+		if ru.ConnectionID != nil && !userFromContext(r).CanSee(*ru.ConnectionID) {
+			continue
 		}
 		ru.Enabled = enabled == 1
 		out = append(out, ru)
@@ -195,9 +200,10 @@ type alertInstanceDTO struct {
 func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	statusFilter := r.URL.Query().Get("status")
 	query := `SELECT id, rule_id, connection_id, connection_name, resource_name, metric, value, threshold, severity, status, triggered_at, updated_at, resolved_at, silenced_until FROM alert_instances`
-	args := []any{}
+	visible, args := visibleClause(userFromContext(r), "connection_id")
+	query += ` WHERE ` + visible
 	if statusFilter != "" {
-		query += ` WHERE status = ?`
+		query += ` AND status = ?`
 		args = append(args, statusFilter)
 	}
 	query += ` ORDER BY triggered_at DESC LIMIT 500`
@@ -226,7 +232,8 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) alertsSummary(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT severity, COUNT(*) FROM alert_instances WHERE status = 'active' GROUP BY severity`)
+	visible, args := visibleClause(userFromContext(r), "connection_id")
+	rows, err := s.db.QueryContext(r.Context(), `SELECT severity, COUNT(*) FROM alert_instances WHERE status = 'active' AND `+visible+` GROUP BY severity`, args...)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
@@ -265,7 +272,37 @@ func (s *Server) connectionHealth(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, health)
+	seen := []poller.ConnectionHealth{}
+	for _, h := range health {
+		if userFromContext(r).CanSee(h.ConnectionID) {
+			seen = append(seen, h)
+		}
+	}
+	writeJSON(w, http.StatusOK, seen)
+}
+
+// mayHandleAlert checks that the user operates the connection an alert is
+// about, answering the request itself when they don't.
+func (s *Server) mayHandleAlert(w http.ResponseWriter, r *http.Request, alertID string) bool {
+	u := userFromContext(r)
+	if u.IsAdmin {
+		return true
+	}
+	var connID string
+	err := s.db.QueryRowContext(r.Context(), `SELECT connection_id FROM alert_instances WHERE id = ?`, alertID).Scan(&connID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	if err != nil || !u.CanSee(connID) {
+		writeErrorMsg(w, http.StatusNotFound, "alert not found")
+		return false
+	}
+	if u.AccessTo(connID) < auth.AccessOperator {
+		writeAccessError(w, auth.AccessOperator)
+		return false
+	}
+	return true
 }
 
 // maxSilenceMinutes caps a timed silence at 30 days. Anything meant to last
@@ -281,6 +318,9 @@ type silenceAlertRequest struct {
 
 func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if !s.mayHandleAlert(w, r, id) {
+		return
+	}
 	var req silenceAlertRequest
 	// The body is optional — existing clients (and the MCP tool) POST none.
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -322,6 +362,9 @@ func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request) {
 // is still firing, which is exactly what "un-silence" has to mean.
 func (s *Server) unSilenceAlert(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if !s.mayHandleAlert(w, r, id) {
+		return
+	}
 	res, err := s.db.ExecContext(r.Context(),
 		`UPDATE alert_instances SET status = 'active', silenced_until = NULL, updated_at = ? WHERE id = ? AND status = 'silenced'`,
 		time.Now().UTC().Format(time.RFC3339), id)

@@ -216,7 +216,7 @@ export function TasksPage() {
             </Hint>
             {!c.row.original.endtime && (
               <Hint label="Cancel task">
-                <Button adminOnly
+                <Button needs="manager" connId={c.row.original.connId}
                   size="icon"
                   variant="ghost-danger"
                   aria-label="Cancel task"

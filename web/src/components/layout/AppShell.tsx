@@ -30,7 +30,7 @@ import {
 import { type ReactNode, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { BrandMark } from "@/components/layout/BrandMark"
-import { api } from "@/lib/api"
+import { type AccessLevel, api, type User } from "@/lib/api"
 import { CommandPalette } from "@/components/layout/CommandPalette"
 import { MasterCautionBar } from "@/components/layout/MasterCautionBar"
 import { NotificationBell } from "@/components/layout/NotificationBell"
@@ -38,7 +38,7 @@ import { OfflineBanner } from "@/components/layout/OfflineBanner"
 import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog"
 import { MobileDrawer, SidebarContent } from "@/components/layout/MobileDrawer"
 import { StatusDot } from "@/components/ui/status-dot"
-import { useAuth } from "@/lib/auth"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { SseConnection, useSseStatus } from "@/lib/sse"
 import { useTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
@@ -60,6 +60,8 @@ interface NavItemSpec {
   end?: boolean
   /** Hidden from non-admin users — the API enforces the same split. */
   adminOnly?: boolean
+  /** Hidden from users without this level on any connection. */
+  needs?: AccessLevel
 }
 
 const navGroups: { label: string; items: NavItemSpec[] }[] = [
@@ -79,7 +81,7 @@ const navGroups: { label: string; items: NavItemSpec[] }[] = [
       { to: "/pbs", label: "PBS Backups", icon: DatabaseBackup },
       { to: "/pools", label: "Resource Pools", icon: Layers },
       { to: "/ha", label: "High Availability", icon: ShieldCheck },
-      { to: "/cluster", label: "Cluster & SDN", icon: GitBranch, adminOnly: true },
+      { to: "/cluster", label: "Cluster & SDN", icon: GitBranch, needs: "manager" },
     ],
   },
   {
@@ -90,7 +92,7 @@ const navGroups: { label: string; items: NavItemSpec[] }[] = [
       { to: "/alerts", label: "Alerts", icon: AlertTriangle },
       { to: "/tasks", label: "Task Center", icon: Terminal },
       { to: "/ai-assistant", label: "AI Assistant", icon: Sparkles },
-      { to: "/bulk-operations", label: "Bulk Operations", icon: Layers3, adminOnly: true },
+      { to: "/bulk-operations", label: "Bulk Operations", icon: Layers3, needs: "operator" },
     ],
   },
   {
@@ -105,10 +107,9 @@ const navGroups: { label: string; items: NavItemSpec[] }[] = [
   },
 ]
 
-function visibleGroups(isAdmin: boolean) {
-  if (isAdmin) return navGroups
+function visibleGroups(user: User | null) {
   return navGroups
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.adminOnly) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (i.adminOnly ? user?.isAdmin : isAllowed(user, i.needs ?? "none"))) }))
     .filter((g) => g.items.length > 0)
 }
 
@@ -151,7 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // panel. Give it a smaller, still-nonzero gap instead.
   const isChatPage = location.pathname === "/ai-assistant"
 
-  const groups = visibleGroups(user?.isAdmin ?? false)
+  const groups = visibleGroups(user)
 
   async function logout() {
     // logoutUrl is set only for an SSO session whose provider supports
@@ -284,8 +285,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </div>
 
-            {user && !user.isAdmin && (
-              <Hint label="Your account can see everything here but not change it. Ask an administrator if something needs changing.">
+            {user && !isAllowed(user, "operator") && (
+              <Hint label="Your account can look at things here but not change them. Ask an administrator if something needs changing.">
                 <span tabIndex={0} className="hidden rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:block">
                   View only
                 </span>

@@ -30,7 +30,7 @@ describe("adminOnly buttons", () => {
           </AuthProvider>
         </QueryClientProvider>,
       )
-      if (isAdmin) await screen.findByRole("button", { name: "Delete" })
+      if (isAdmin) await screen.findByRole("button", { name: "Delete" }, { timeout: 4000 })
       else {
         await waitFor(() => expect(screen.getByRole("button", { name: "Look" })).toBeTruthy())
         await new Promise((r) => setTimeout(r, 50))

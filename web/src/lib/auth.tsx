@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react"
-import { api, ApiError, onUnauthorized, type User } from "./api"
+import { type AccessLevel, api, ApiError, onUnauthorized, type User } from "./api"
 
 interface AuthState {
   user: User | null
@@ -88,11 +88,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-/** Whether the signed-in user may change things. The API refuses every
- * change from anyone else, so controls that change something are hidden from
- * them — `<Button adminOnly>` and `<AdminOnly>` are the usual ways to ask.
- * False (rather than a throw) without a provider, so shared UI components
- * can call it anywhere. */
+const RANK: Record<AccessLevel, number> = { none: 0, viewer: 1, operator: 2, manager: 3 }
+
+/** What a user may do on one connection — or, without an id, the most they
+ * may do anywhere. The API decides for real (internal/auth/access.go); this
+ * is for not showing controls that could only fail. */
+// eslint-disable-next-line react/only-export-components
+export function isAllowed(user: User | null | undefined, needs: AccessLevel, connId?: string): boolean {
+  if (!user) return false
+  if (user.isAdmin) return true
+  const access = user.access ?? { default: "viewer", connections: {} }
+  const levels = connId === undefined ? [access.default, ...Object.values(access.connections)] : [access.connections[connId] ?? access.default]
+  return levels.some((level) => RANK[level] >= RANK[needs])
+}
+
+const ScopeContext = createContext<string | undefined>(undefined)
+
+/** Says which connection the controls inside belong to, so a button can just
+ * state the level it needs. */
+export function ConnectionScope({ id, children }: { id: string; children: ReactNode }) {
+  return <ScopeContext.Provider value={id}>{children}</ScopeContext.Provider>
+}
+
+/** Whether the signed-in user has a level on `connId`, on the surrounding
+ * ConnectionScope, or — with neither — on any connection. False rather than
+ * a throw without a provider, so shared UI components can call it anywhere. */
+// eslint-disable-next-line react/only-export-components
+export function useAllowed(needs: AccessLevel, connId?: string): boolean {
+  const scope = useContext(ScopeContext)
+  return isAllowed(useContext(AuthContext)?.user, needs, connId ?? scope)
+}
+
+/** Renders its children for users with the given level. */
+export function Allowed({ needs, connId, children }: { needs: AccessLevel; connId?: string; children: ReactNode }) {
+  return useAllowed(needs, connId) ? <>{children}</> : null
+}
+
+/** For Ferrum's own settings: connections, users, alert rules, webhooks. */
 // eslint-disable-next-line react/only-export-components
 export function useIsAdmin(): boolean {
   return useContext(AuthContext)?.user?.isAdmin ?? false

@@ -19,6 +19,7 @@ import { StatusDot } from "@/components/ui/status-dot"
 import { Timestamp } from "@/components/ui/timestamp"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type BackupJob, type ClusterResource, type ConnectionInventory, type ReplicationJob, type ReplicationStatus } from "@/lib/api"
+import { ConnectionScope, isAllowed, useAuth } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 
 // PVE accepts both systemd-style calendar events ("sat 02:00", "mon-fri 08:00",
@@ -51,6 +52,9 @@ export function BackupsPage() {
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []
+  const { user } = useAuth()
+  const operable = connections.filter((c) => isAllowed(user, "operator", c.connectionId))
+  const manageable = connections.filter((c) => isAllowed(user, "manager", c.connectionId))
 
   const jobQueries = useQueries({
     queries: connections.map((c) => ({
@@ -180,7 +184,7 @@ export function BackupsPage() {
         />
       ) : (
         <>
-          <CollapsibleCard adminOnly title="Schedule a backup job">
+          <CollapsibleCard needs="manager" title="Schedule a backup job">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -195,7 +199,7 @@ export function BackupsPage() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {connections.map((c) => (
+                      {manageable.map((c) => (
                         <SelectItem key={c.connectionId} value={c.connectionId}>{c.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -371,7 +375,7 @@ export function BackupsPage() {
               </Button>
           </CollapsibleCard>
 
-          <CollapsibleCard adminOnly title="Run a backup now">
+          <CollapsibleCard needs="operator" title="Run a backup now">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -380,7 +384,7 @@ export function BackupsPage() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {connections.map((c) => (
+                      {operable.map((c) => (
                         <SelectItem key={c.connectionId} value={c.connectionId}>{c.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -438,7 +442,8 @@ export function BackupsPage() {
           {connections.map((c, i) => {
             const q = jobQueries[i]
             return (
-              <Card key={c.connectionId}>
+              <ConnectionScope key={c.connectionId} id={c.connectionId}>
+              <Card>
                 <CardHeader>
                   <CardTitle>{c.name}</CardTitle>
                 </CardHeader>
@@ -448,7 +453,7 @@ export function BackupsPage() {
                     <ErrorState title={`Couldn't load backup jobs for ${c.name}`} onRetry={q.refetch} />
                   )}
                   {q.data?.length === 0 && (
-                    <p className="text-sm text-[var(--text-muted)]">No scheduled backup jobs — schedule one above.</p>
+                    <p className="text-sm text-[var(--text-muted)]">No scheduled backup jobs.</p>
                   )}
                   {q.data?.map((job) => (
                     <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border)] px-3 py-2 text-sm">
@@ -461,7 +466,7 @@ export function BackupsPage() {
                       <div className="flex shrink-0 items-center gap-2">
                         <Badge variant={job.enabled === 0 ? "default" : "ok"}>{job.enabled === 0 ? "Disabled" : "Enabled"}</Badge>
                         <Hint label="Remove job">
-                          <Button adminOnly
+                          <Button needs="manager"
                             size="icon"
                             variant="ghost-danger"
                             aria-label={`Remove job ${job.id}`}
@@ -475,6 +480,7 @@ export function BackupsPage() {
                   ))}
                 </CardContent>
               </Card>
+              </ConnectionScope>
             )
           })}
         </>
@@ -554,7 +560,7 @@ function ReplicationCard({ connId, name, nodes }: { connId: string; name: string
                 {status?.fail_count ? <Badge variant="error">{status.fail_count} failures</Badge> : null}
                 <Badge variant={job.disable === 1 ? "default" : "ok"}>{job.disable === 1 ? "Disabled" : "Enabled"}</Badge>
                 <Hint label="Run now">
-                  <Button adminOnly size="icon" variant="ghost" aria-label="Run replication now" disabled={runNow.isPending} onClick={() => runNow.mutate(job)}>
+                  <Button needs="manager" size="icon" variant="ghost" connId={connId} aria-label="Run replication now" disabled={runNow.isPending} onClick={() => runNow.mutate(job)}>
                     <RefreshCw className="h-3.5 w-3.5" />
                   </Button>
                 </Hint>

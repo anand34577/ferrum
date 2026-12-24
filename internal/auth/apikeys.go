@@ -225,5 +225,5 @@ func (s *Service) authenticateScopedKey(ctx context.Context, token, requiredScop
 	go func() {
 		_, _ = s.db.Exec(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`, time.Now().UTC().Format(time.RFC3339), keyID)
 	}()
-	return &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1}, nil
+	return s.withAccess(ctx, &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1})
 }

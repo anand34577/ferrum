@@ -44,6 +44,7 @@ type User struct {
 	Email       string `json:"email"`
 	IsAdmin     bool   `json:"isAdmin"`
 	TOTPEnabled bool   `json:"totpEnabled"`
+	Access      Access `json:"access"`
 }
 
 type Service struct {
@@ -127,7 +128,7 @@ func (s *Service) createUser(ctx context.Context, username, email, password stri
 	); err != nil {
 		return nil, err
 	}
-	return &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin}, nil
+	return s.withAccess(ctx, &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin})
 }
 
 // SetPassword stores a new password for an account.
@@ -169,7 +170,7 @@ func (s *Service) VerifyPassword(ctx context.Context, username, password string)
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		return nil, ErrInvalidCredentials
 	}
-	return &User{ID: id, Username: uname, Email: email, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1}, nil
+	return s.withAccess(ctx, &User{ID: id, Username: uname, Email: email, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1})
 }
 
 // FindOrCreateOIDCUser resolves a verified OIDC identity to a local user:
@@ -194,7 +195,7 @@ func (s *Service) FindOrCreateOIDCUser(ctx context.Context, subject, email, pref
 		`SELECT id, username, email, is_admin, totp_enabled FROM users WHERE oidc_subject = ?`, subject,
 	).Scan(&id, &uname, &mail, &isAdmin, &totpEnabled)
 	if err == nil {
-		return &User{ID: id, Username: uname, Email: mail, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1}, nil
+		return s.withAccess(ctx, &User{ID: id, Username: uname, Email: mail, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1})
 	}
 
 	if email != "" && emailVerified {
@@ -205,7 +206,7 @@ func (s *Service) FindOrCreateOIDCUser(ctx context.Context, subject, email, pref
 			if _, err := s.db.ExecContext(ctx, `UPDATE users SET oidc_subject = ? WHERE id = ?`, subject, id); err != nil {
 				return nil, err
 			}
-			return &User{ID: id, Username: uname, Email: mail, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1}, nil
+			return s.withAccess(ctx, &User{ID: id, Username: uname, Email: mail, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1})
 		}
 	} else if email != "" {
 		// A local account already holds this (unverified) address: refuse
@@ -250,7 +251,7 @@ func (s *Service) FindOrCreateOIDCUser(ctx context.Context, subject, email, pref
 	); err != nil {
 		return nil, err
 	}
-	return &User{ID: id, Username: username, Email: email, IsAdmin: false}, nil
+	return s.withAccess(ctx, &User{ID: id, Username: username, Email: email, IsAdmin: false})
 }
 
 func (s *Service) uniqueUsername(ctx context.Context, base string) string {
@@ -353,7 +354,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*User, error)
 	go func() {
 		_, _ = s.db.Exec(`UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`, time.Now().UTC().Format(time.RFC3339), hashToken(token))
 	}()
-	return &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1}, nil
+	return s.withAccess(ctx, &User{ID: id, Username: username, Email: email, IsAdmin: isAdmin == 1, TOTPEnabled: totpEnabled == 1})
 }
 
 // Logout revokes the session and reports the OIDC ID token it was created

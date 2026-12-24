@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+
+	"ferrum/internal/auth"
 )
 
 type userDTO struct {
@@ -23,10 +25,12 @@ type userDTO struct {
 	TOTP      bool     `json:"totpEnabled"`
 	CreatedAt string   `json:"createdAt"`
 	Roles     []string `json:"roles"`
+
+	Access auth.Access `json:"access"` // irrelevant for administrators
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, username, email, is_admin, totp_enabled, created_at FROM users ORDER BY username`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, username, email, is_admin, totp_enabled, created_at, default_access FROM users ORDER BY username`)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return
@@ -37,12 +41,15 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var u userDTO
 		var isAdmin, totp int
-		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &isAdmin, &totp, &u.CreatedAt); err != nil {
+		var access string
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &isAdmin, &totp, &u.CreatedAt, &access); err != nil {
 			rows.Close()
 			s.writeError(w, http.StatusInternalServerError, err)
 			return
 		}
 		u.IsAdmin, u.TOTP = isAdmin == 1, totp == 1
+		_ = u.Access.Default.UnmarshalText([]byte(access)) // unknown reads as none
+		u.Access.Connections = map[string]auth.AccessLevel{}
 		out = append(out, u)
 	}
 	if err := rows.Err(); err != nil {
@@ -78,6 +85,31 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	roleRows.Close()
+
+	accessRows, err := s.db.QueryContext(r.Context(), `SELECT user_id, connection_id, level FROM user_connection_access`)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	defer accessRows.Close()
+	for accessRows.Next() {
+		var userID, connID, name string
+		if err := accessRows.Scan(&userID, &connID, &name); err != nil {
+			s.writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		var level auth.AccessLevel
+		_ = level.UnmarshalText([]byte(name))
+		if u, ok := byID[userID]; ok {
+			u.Access.Connections[connID] = level
+		}
+	}
+	if err := accessRows.Err(); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -87,6 +119,8 @@ type createUserRequest struct {
 	Password string `json:"password"`
 	IsAdmin  bool   `json:"isAdmin"`
 	RoleID   string `json:"roleId,omitempty"`
+
+	Access *auth.Access `json:"access,omitempty"` // omitted: view everything
 }
 
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +135,10 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Username, req.Email = cleaned.Username, cleaned.Email
+	if err := s.checkAccess(r, req.Access); err != nil {
+		writeErrorMsg(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	var exists int
 	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM users WHERE username = ? OR email = ?`, req.Username, req.Email).Scan(&exists); err != nil {
@@ -160,6 +198,13 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.Access != nil {
+		if err := saveAccess(s.db, id, *req.Access); err != nil {
+			s.writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+
 	s.audit(r, "users.create", "admin", req.Username)
 	slog.Info("user created", "id", id, "username", req.Username, "isAdmin", req.IsAdmin)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
@@ -170,6 +215,8 @@ type updateUserRequest struct {
 	Password *string `json:"password,omitempty"`
 	IsAdmin  *bool   `json:"isAdmin,omitempty"`
 	RoleID   *string `json:"roleId,omitempty"`
+
+	Access *auth.Access `json:"access,omitempty"` // replaces all of it
 }
 
 // updateUser edits an existing account: email, password reset, admin flag,
@@ -261,8 +308,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(sets) == 0 && req.RoleID == nil {
+	if len(sets) == 0 && req.RoleID == nil && req.Access == nil {
 		writeErrorMsg(w, http.StatusBadRequest, "no fields to update")
+		return
+	}
+	if err := s.checkAccess(r, req.Access); err != nil {
+		writeErrorMsg(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := s.applyUserUpdate(id, sets, args, req); err != nil {
@@ -271,6 +322,9 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.audit(r, "users.update", "admin", username)
+	if req.Access != nil {
+		s.audit(r, "users.access", "admin", username)
+	}
 	if req.Password != nil {
 		s.audit(r, "users.password.reset", "admin", username)
 	}
@@ -301,6 +355,11 @@ func (s *Server) applyUserUpdate(id string, sets []string, args []any, req updat
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, now, id); err != nil {
+			return err
+		}
+	}
+	if req.Access != nil {
+		if err := saveAccess(tx, id, *req.Access); err != nil {
 			return err
 		}
 	}
