@@ -1,34 +1,23 @@
 import { useQuery } from "@tanstack/react-query"
 import {
   Activity,
-  AlertTriangle,
   ArrowDown,
   Bot,
   BrainCircuit,
   History,
-  ListChecks,
   MessageSquarePlus,
-  RotateCcw,
-  Send,
   Sparkles,
-  Square,
-  Terminal,
-  User as UserIcon,
-  X,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { toast } from "sonner"
 import { ActivityPanel } from "@/components/ai/ActivityPanel"
-import { type ToolActivity, type ToolApproval, formatTimestamp, formatUsage, parseSSELine } from "@/components/ai/chatStream"
-import { HELP_TEXT, SLASH_COMMANDS, type SlashCommand, SUGGESTIONS } from "@/components/ai/commands"
-import { ConversationList, SelectionBar } from "@/components/ai/ConversationList"
-import { Markdown } from "@/components/ai/Markdown"
-import { CopyMessageButton, ThinkingBlock, ThinkingDots, ToolCallPill } from "@/components/ai/MessageParts"
-import { ToolApprovalCard } from "@/components/ai/ToolApprovalCard"
+import { ChatComposer } from "@/components/ai/ChatComposer"
+import { ChatMessage } from "@/components/ai/ChatMessage"
+import { HELP_TEXT, type SlashCommand, SUGGESTIONS } from "@/components/ai/commands"
+import { ConversationPanel } from "@/components/ai/ConversationPanel"
+import { newId, useChatCompletion } from "@/components/ai/useChatCompletion"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
@@ -36,15 +25,9 @@ import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { api, notifyUnauthorized, type UsableAIProvider } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
-import { type DisplayMessage, type MessageUsage, type ReasoningEffort, type ToolCallEntry, useAIConversations } from "@/lib/useAIConversations"
-import { cn } from "@/lib/utils"
-import { copyText } from "@/lib/clipboard"
-
-function newId() {
-  return Math.random().toString(36).slice(2)
-}
+import { api, type UsableAIProvider } from "@/lib/api"
+import { isAllowed, useAuth } from "@/lib/auth"
+import { type DisplayMessage, type ReasoningEffort, useAIConversations } from "@/lib/useAIConversations"
 
 /** One flattened, selectable entry combining a provider and one of its
  * models — the Select shows "Provider · Model label" and stores the model
@@ -65,7 +48,6 @@ const READ_ONLY_KEY = "ferrum:ai-read-only"
 export function AIAssistantPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const confirm = useConfirm()
   const [activityOpen, setActivityOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
 
@@ -80,7 +62,7 @@ export function AIAssistantPage() {
   const flatModels = useMemo(() => flattenModels(providersQuery.data ?? []), [providersQuery.data])
   const defaultModelId = flatModels.find((m) => m.isDefault)?.modelRowId ?? flatModels[0]?.modelRowId ?? ""
 
-  const { conversations, active, activeId, setActiveId, createConversation, deleteConversation, deleteConversations, updateConversation, setMessages } =
+  const { conversations, active, activeId, setActiveId, createConversation, deleteConversations, updateConversation, setMessages } =
     useAIConversations(defaultModelId)
   // The model picker needs somewhere to live before any conversation exists
   // yet (fresh page load, no chat started) — otherwise onValueChange had
@@ -91,13 +73,6 @@ export function AIAssistantPage() {
   const [pendingReasoningEffort, setPendingReasoningEffort] = useState<ReasoningEffort>("")
 
   const [input, setInput] = useState("")
-  // Escape dismisses the slash-command popup without wiping what was typed —
-  // it also lets someone send a literal message that starts with "/".
-  const [slashDismissed, setSlashDismissed] = useState(false)
-  const [streamingText, setStreamingText] = useState<string | null>(null)
-  const [streamingReasoning, setStreamingReasoning] = useState<string | null>(null)
-  const [toolActivity, setToolActivity] = useState<ToolActivity[]>([])
-  const [approval, setApproval] = useState<ToolApproval | null>(null)
   // Remembered per browser: someone who only ever wants answers shouldn't
   // have to say so each time.
   const [readOnly, setReadOnly] = useState(() => {
@@ -115,46 +90,9 @@ export function AIAssistantPage() {
       // storage blocked — the choice still applies to this visit
     }
   }
-  const [streaming, setStreaming] = useState(false)
-  // Which conversation the in-flight completion belongs to — only one
-  // completion can run at a time app-wide (see send/regenerate's `streaming`
-  // guard), but switching conversations mid-stream must not let the live
-  // bubble (or its tokens, once they land) render under whatever
-  // conversation happens to be active when they arrive.
-  const [streamingConvId, setStreamingConvId] = useState<string | null>(null)
-  const [slashIndex, setSlashIndex] = useState(0)
-  const [selectMode, setSelectMode] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-
-  function toggleSelected(id: string) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  function exitSelectMode() {
-    setSelectMode(false)
-    setSelectedIds(new Set())
-  }
-
-  async function deleteSelected() {
-    const n = selectedIds.size
-    if (n === 0) return
-    if (
-      await confirm({
-        title: `Delete ${n} conversation${n === 1 ? "" : "s"}?`,
-        description: "These conversations are only stored in this browser and can't be recovered.",
-      })
-    ) {
-      deleteConversations([...selectedIds])
-      exitSelectMode()
-    }
-  }
+  const chat = useChatCompletion(setMessages)
+  const { streaming, streamingText, streamingReasoning, toolActivity, approval } = chat
   const scrollRef = useRef<HTMLDivElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
   // ChatGPT/Claude-style "stick to bottom": auto-follow new tokens only
   // while the reader is already at (or near) the bottom. Scroll away to
   // reread something mid-stream and it stays put instead of yanking back
@@ -166,14 +104,6 @@ export function AIAssistantPage() {
   const stickToBottomRef = useRef(true)
   const [atBottom, setAtBottom] = useState(true)
   const [newBelow, setNewBelow] = useState(false)
-  // A fast/local provider can emit dozens of SSE lines per second — pushing
-  // each straight into state meant a React re-render (and the auto-follow
-  // effect's forced scrollTop write) on every single token, which starved
-  // the browser of idle time to process the user's own scroll-wheel input
-  // and made "scroll up mid-response" feel frozen. Coalesced to at most one
-  // flush per animation frame instead.
-  const flushRafRef = useRef<number | null>(null)
-
   const modelId = active?.modelId || pendingModelId || defaultModelId
   const reasoningEffort: ReasoningEffort = active?.reasoningEffort ?? pendingReasoningEffort
   const selectedModel = flatModels.find((m) => m.modelRowId === modelId)
@@ -181,17 +111,10 @@ export function AIAssistantPage() {
   // Gated on streamingConvId matching activeId, not just `streaming` — the
   // completion itself is global (only one runs at a time), but its live
   // bubble must only appear in the transcript it actually belongs to.
-  const isStreamingHere = streaming && streamingConvId === activeId
+  const isStreamingHere = streaming && chat.streamingConvId === activeId
   const displayMessages: (DisplayMessage & { streaming?: boolean })[] = isStreamingHere
     ? [...committedMessages, { id: "__streaming__", role: "assistant", content: streamingText ?? "", reasoning: streamingReasoning ?? undefined, streaming: true }]
     : committedMessages
-
-  const slashMatches = useMemo(() => {
-    if (slashDismissed || !input.startsWith("/") || input.includes(" ") || input.includes("\n")) return []
-    return SLASH_COMMANDS.filter((c) => c.cmd.startsWith(input.toLowerCase()))
-  }, [input, slashDismissed])
-
-  useEffect(() => setSlashIndex(0), [slashMatches.length])
 
   // Anything within this many pixels of the bottom still counts as "at the
   // bottom": sub-pixel rounding, an image or code block that just changed
@@ -236,18 +159,6 @@ export function AIAssistantPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayMessages.length, isStreamingHere && streamingText, isStreamingHere && streamingReasoning, isStreamingHere && toolActivity.length, isStreamingHere && approval])
 
-  // Leaving the page mid-stream must abort the in-flight chat request — the
-  // SSE reader would otherwise keep pulling tokens for a page that no longer
-  // exists. Aborting lands in the same AbortError path as the Stop button
-  // (see runCompletion's catch), so the finally block still runs its usual
-  // cleanup and partial-commit handling.
-  useEffect(
-    () => () => {
-      abortRef.current?.abort()
-    },
-    [],
-  )
-
   function handleScroll() {
     const el = scrollRef.current
     if (!el) return
@@ -255,165 +166,6 @@ export function AIAssistantPage() {
     stickToBottomRef.current = near
     setAtBottom(near)
     if (near) setNewBelow(false)
-  }
-
-  async function runCompletion(convId: string, history: DisplayMessage[], useModelId: string, useReasoningEffort: ReasoningEffort) {
-    setStreaming(true)
-    setStreamingConvId(convId)
-    setStreamingText("")
-    setStreamingReasoning(null)
-    setToolActivity([])
-    const controller = new AbortController()
-    abortRef.current = controller
-    let assistantText = ""
-    let reasoningText = ""
-    let usage: MessageUsage | undefined
-    let midStreamError: string | null = null
-    let aborted = false
-    // Mirrors the toolActivity state updates below, but as a plain array so
-    // the finished tool calls can be attached to the committed message —
-    // toolActivity itself is cleared once streaming ends (it's "what's
-    // happening right now"), so without this the evidence for an answer
-    // would vanish the moment the response finished.
-    const toolLog: ToolCallEntry[] = []
-
-    function scheduleFlush() {
-      if (flushRafRef.current != null) return
-      flushRafRef.current = requestAnimationFrame(() => {
-        flushRafRef.current = null
-        setStreamingText(assistantText)
-        if (reasoningText) setStreamingReasoning(reasoningText)
-      })
-    }
-
-    try {
-      const res = await fetch("/api/v1/ai/chat", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          modelId: useModelId || undefined,
-          reasoningEffort: useReasoningEffort || undefined,
-          readOnly: readOnly || undefined,
-          messages: history.map(({ role, content }) => ({ role, content })),
-        }),
-      })
-      if (!res.ok || !res.body) {
-        // Raw fetch() bypasses lib/api's request(), so 401s need routing
-        // through the same handler it uses — an expired session should land
-        // on the login page, not surface as a chat error bubble.
-        if (res.status === 401) notifyUnauthorized()
-        const data = await res.json().catch(() => undefined)
-        throw new Error(data?.error ?? `Request failed (${res.status})`)
-      }
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ""
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split("\n")
-        buffer = lines.pop() ?? ""
-        for (const line of lines) {
-          const evt = parseSSELine(line)
-          if (evt.delta) {
-            assistantText += evt.delta
-            scheduleFlush()
-          } else if (evt.reasoning) {
-            reasoningText += evt.reasoning
-            scheduleFlush()
-          } else if (evt.toolCall) {
-            const { id, name, args } = evt.toolCall
-            setToolActivity((prev) => [...prev, { id, name, args, status: "running" }])
-            toolLog.push({ id, name, args, ok: true })
-          } else if (evt.approval) {
-            setApproval(evt.approval)
-          } else if (evt.toolResult) {
-            setApproval(null)
-            const { id, name, ok, result } = evt.toolResult
-            // Prefer matching by the provider's own tool_call_id — falling
-            // back to "most recent running call with this name" only when
-            // the provider didn't echo one back. Name-only matching can
-            // attach a result to the wrong pill when the model calls the
-            // same tool twice in parallel before either result arrives.
-            setToolActivity((prev) => {
-              const idx = id
-                ? prev.findIndex((t) => t.id === id)
-                : (() => {
-                  // Search newest-first, then map back to a real index.
-                  const fromEnd = [...prev].reverse().findIndex((t) => t.name === name && t.status === "running")
-                  return fromEnd === -1 ? -1 : prev.length - 1 - fromEnd
-                })()
-              if (idx === -1) return prev
-              const next = [...prev]
-              next[idx] = { ...next[idx], status: ok ? "ok" : "error", result }
-              return next
-            })
-            let logIdx = id ? toolLog.findIndex((t) => t.id === id) : -1
-            if (logIdx === -1 && !id) {
-              const fromEnd = [...toolLog].reverse().findIndex((t) => t.name === name && t.result === undefined)
-              logIdx = fromEnd === -1 ? -1 : toolLog.length - 1 - fromEnd
-            }
-            if (logIdx !== -1) {
-              toolLog[logIdx] = { ...toolLog[logIdx], ok, result }
-            }
-          } else if (evt.usage) {
-            usage = evt.usage
-          } else if (evt.error) {
-            midStreamError = evt.error
-          }
-        }
-      }
-      if (midStreamError) throw new Error(midStreamError)
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        aborted = true
-      } else {
-        const message = err instanceof Error ? err.message : "The AI provider didn't respond"
-        midStreamError = midStreamError ?? message
-        // Still toast — a transient failure with a real answer already on
-        // screen elsewhere in the transcript is easy to miss as an inline
-        // bubble alone, so both together beats picking one.
-        toast.error(message)
-      }
-    } finally {
-      if (flushRafRef.current != null) {
-        cancelAnimationFrame(flushRafRef.current)
-        flushRafRef.current = null
-      }
-      setStreaming(false)
-      setStreamingConvId(null)
-      setStreamingText(null)
-      setStreamingReasoning(null)
-      setToolActivity([])
-      setApproval(null)
-      abortRef.current = null
-      // Commit whatever came back — including a partial answer if the user
-      // hit Stop midway, same as every mainstream chat product. Tool calls
-      // are attached even when there's no final text yet (e.g. aborted
-      // mid-loop) so the evidence of what was checked isn't lost. An error
-      // (not a plain user-initiated Stop) is kept on the message itself so
-      // it stays visible in the transcript, not just a toast that's gone in
-      // a few seconds.
-      if (assistantText || toolLog.length > 0 || (midStreamError && !aborted)) {
-        setMessages(convId, [
-          ...history,
-          {
-            id: newId(),
-            role: "assistant",
-            content: assistantText,
-            reasoning: reasoningText || undefined,
-            toolCalls: toolLog.length > 0 ? toolLog : undefined,
-            error: !aborted ? (midStreamError ?? undefined) : undefined,
-            createdAt: new Date().toISOString(),
-            usage,
-          },
-        ])
-      }
-    }
   }
 
   async function send(overrideText?: string) {
@@ -433,7 +185,7 @@ export function AIAssistantPage() {
     requestAnimationFrame(() =>
       scrollRef.current?.querySelector(`[data-mid="${userMsg.id}"]`)?.scrollIntoView({ block: "start" }),
     )
-    await runCompletion(convId, history, modelId, reasoningEffort)
+    await chat.run(convId, history, modelId, reasoningEffort, readOnly)
   }
 
   function runSlashCommand(command: SlashCommand) {
@@ -450,10 +202,6 @@ export function AIAssistantPage() {
     send(command.prompt)
   }
 
-  function stop() {
-    abortRef.current?.abort()
-  }
-
   async function regenerate() {
     if (!active || streaming) return
     const lastUserIdx = [...committedMessages].reverse().findIndex((m) => m.role === "user")
@@ -462,17 +210,7 @@ export function AIAssistantPage() {
     const history = committedMessages.slice(0, cutoff)
     follow()
     setMessages(active.id, history)
-    await runCompletion(active.id, history, modelId, reasoningEffort)
-  }
-
-  async function handleDelete(id: string, title: string) {
-    if (await confirm({ title: `Delete "${title}"?`, description: "This conversation is only stored in this browser and can't be recovered." })) {
-      deleteConversation(id)
-    }
-  }
-
-  function copyMessage(content: string) {
-    void copyText(content).then((ok) => (ok ? toast.success("Copied to clipboard") : toast.error("Could not copy to clipboard")))
+    await chat.run(active.id, history, modelId, reasoningEffort, readOnly)
   }
 
   const lastMessageIsAssistant = committedMessages.at(-1)?.role === "assistant"
@@ -528,90 +266,32 @@ export function AIAssistantPage() {
       <ActivityPanel open={activityOpen} onOpenChange={setActivityOpen} />
 
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
-        {/* Conversation history sidebar — desktop only; mobile reaches the
-            same list through the History button in the chat panel's header. */}
+        {/* Desktop only; phones reach the same panel through the History
+            button in the chat's header. */}
         <div className="hidden w-60 shrink-0 flex-col gap-2 lg:flex">
-          <div className="flex items-center gap-1">
-            <Button size="sm" variant="secondary" className="flex-1 justify-start" onClick={() => createConversation(modelId, reasoningEffort)}>
-              <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
-            </Button>
-            {conversations.length > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                data-tip={selectMode ? "Cancel selection" : "Select conversations"}
-                aria-label={selectMode ? "Cancel selection" : "Select conversations"}
-                onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-              >
-                {selectMode ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
-              </Button>
-            )}
-          </div>
-          {selectMode && (
-            <SelectionBar
-              count={selectedIds.size}
-              total={conversations.length}
-              onSelectAll={() => setSelectedIds(new Set(conversations.map((c) => c.id)))}
-              onDelete={deleteSelected}
-            />
-          )}
-          <div className="flex-1 space-y-1 overflow-y-auto">
-            <ConversationList
-              conversations={conversations}
-              activeId={activeId}
-              onSelect={setActiveId}
-              onDelete={handleDelete}
-              selectMode={selectMode}
-              selectedIds={selectedIds}
-              onToggleSelect={toggleSelected}
-            />
-          </div>
+          <ConversationPanel
+            conversations={conversations}
+            activeId={activeId}
+            onNew={() => createConversation(modelId, reasoningEffort)}
+            onSelect={setActiveId}
+            onDelete={deleteConversations}
+            listClassName="flex-1"
+          />
         </div>
-
-        {/* Mobile conversation history — the sidebar above is hidden below
-            lg, so this is the only way to switch or delete a conversation
-            on a narrow viewport. */}
-        <Dialog open={historyOpen} onOpenChange={(open) => { setHistoryOpen(open); if (!open) exitSelectMode() }}>
+        <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
           <DialogContent className="max-w-sm">
             <DialogHeader>
               <DialogTitle>Conversations</DialogTitle>
               <DialogDescription>Stored in this browser only — they don&apos;t sync to other devices or accounts.</DialogDescription>
             </DialogHeader>
-            <div className="flex items-center gap-1">
-              <Button size="sm" variant="secondary" className="flex-1 justify-start" onClick={() => { createConversation(modelId, reasoningEffort); setHistoryOpen(false) }}>
-                <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
-              </Button>
-              {conversations.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-tip={selectMode ? "Cancel selection" : "Select conversations"}
-                aria-label={selectMode ? "Cancel selection" : "Select conversations"}
-                  onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-                >
-                  {selectMode ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
-                </Button>
-              )}
-            </div>
-            {selectMode && (
-              <SelectionBar
-                count={selectedIds.size}
-                total={conversations.length}
-                onSelectAll={() => setSelectedIds(new Set(conversations.map((c) => c.id)))}
-                onDelete={deleteSelected}
-              />
-            )}
-            <div className="max-h-[60vh] space-y-1 overflow-y-auto">
-              <ConversationList
-                conversations={conversations}
-                activeId={activeId}
-                onSelect={(id) => { setActiveId(id); setHistoryOpen(false) }}
-                onDelete={handleDelete}
-                selectMode={selectMode}
-                selectedIds={selectedIds}
-                onToggleSelect={toggleSelected}
-              />
-            </div>
+            <ConversationPanel
+              conversations={conversations}
+              activeId={activeId}
+              onNew={() => { createConversation(modelId, reasoningEffort); setHistoryOpen(false) }}
+              onSelect={(id) => { setActiveId(id); setHistoryOpen(false) }}
+              onDelete={deleteConversations}
+              listClassName="max-h-[60vh]"
+            />
           </DialogContent>
         </Dialog>
 
@@ -638,7 +318,7 @@ export function AIAssistantPage() {
               </SelectContent>
             </Select>
             <div className="flex shrink-0 items-center gap-2">
-              {user?.isAdmin && (
+              {isAllowed(user, "operator") && (
                 <label className="flex items-center gap-2 text-xs text-[var(--text-muted)]" data-tip={readOnly ? "The assistant can only look things up" : "The assistant can propose changes, and asks before each one"}>
                   Read-only
                   <Switch checked={readOnly} onCheckedChange={toggleReadOnly} aria-label="Read-only: the assistant can't change anything" />
@@ -720,110 +400,12 @@ export function AIAssistantPage() {
                 </div>
               ) : (
                 displayMessages.map((m, i) => (
-                  <div
+                  <ChatMessage
                     key={m.id}
-                    data-mid={m.id}
-                    className={cn(
-                      "group flex scroll-mt-4 animate-in gap-3 fade-in slide-in-from-bottom-1 duration-300",
-                      m.role === "user" && "flex-row-reverse",
-                    )}
-                  >
-                    <div
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md shadow-sm ring-1",
-                        m.role === "user"
-                          ? "bg-brand-600 text-white ring-brand-700/50"
-                          : "bg-gradient-to-br from-brand-500/20 to-brand-600/10 text-brand-500 ring-[var(--border)]",
-                      )}
-                    >
-                      {m.role === "user" ? <UserIcon className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-                    </div>
-                    <div className={cn("min-w-0 max-w-[75%]", m.role === "user" && "flex flex-col items-end")}>
-                      {/* The model's reasoning, if any — shown ahead of tool calls and
-                          the answer itself, same ordering it actually happens in.
-                          Whenever a model actually sends reasoning content there's
-                          one to show here, so there's no separate on/off toggle for
-                          it — the "Reasoning" picker above controls whether the model
-                          reasons at all, not whether it's displayed. */}
-                      {(m.streaming ? streamingReasoning : m.reasoning) && (
-                        <ThinkingBlock text={(m.streaming ? streamingReasoning : m.reasoning) ?? ""} active={!!m.streaming && !m.content} />
-                      )}
-                      {/* Live tool-call activity while this message is streaming, or —
-                          once it's committed — the same evidence kept alongside it so
-                          "what did it check" is never lost after the answer lands. */}
-                      {m.streaming && toolActivity.length > 0 && (
-                        <div className="mb-1.5 space-y-1">
-                          {toolActivity.map((t, idx) => (
-                            <ToolCallPill key={`${t.name}-${idx}`} name={t.name} status={t.status} args={t.args} result={t.result} />
-                          ))}
-                        </div>
-                      )}
-                      {m.streaming && approval && <ToolApprovalCard key={approval.approvalId} approval={approval} onAnswered={() => setApproval(null)} />}
-                      {!m.streaming && m.toolCalls && m.toolCalls.length > 0 && (
-                        <div className="mb-1.5 space-y-1">
-                          {m.toolCalls.map((t, idx) => (
-                            <ToolCallPill key={`${t.name}-${idx}`} name={t.name} status={t.ok ? "ok" : "error"} args={t.args} result={t.result} />
-                          ))}
-                        </div>
-                      )}
-                      {/* An assistant message with no text and no error (e.g. Stop hit
-                          before the model produced anything) has nothing to show beyond
-                          its tool pills above — skip the bubble instead of rendering an
-                          empty box. */}
-                      {(m.role !== "assistant" || m.content || m.error || (m.streaming && toolActivity.length === 0 && !streamingReasoning)) && (
-                        <div
-                          className={cn(
-                            "rounded-xl border px-3.5 py-2.5 text-sm",
-                            m.role === "user"
-                              ? "border-brand-700 bg-brand-600 text-white shadow-sm"
-                              : m.error && !m.content
-                                ? "border-[var(--status-error)]/40 bg-[var(--status-error)]/5 shadow-sm"
-                                : "border-[var(--border)] bg-[var(--bg-surface)] shadow-sm",
-                          )}
-                        >
-                          {m.role === "assistant" ? (
-                            m.content ? (
-                              <>
-                                <Markdown text={m.content} />
-                                {m.streaming && <span className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 animate-pulse bg-brand-500" aria-hidden />}
-                              </>
-                            ) : m.error ? (
-                              <span className="flex items-start gap-1.5 text-[var(--status-error)]">
-                                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                                {m.error}
-                              </span>
-                            ) : m.streaming && toolActivity.length === 0 && !streamingReasoning ? (
-                              <ThinkingDots />
-                            ) : null
-                          ) : (
-                            <span className="whitespace-pre-wrap">{m.content}</span>
-                          )}
-                        </div>
-                      )}
-                      {m.role === "user" && m.createdAt && (
-                        <span className="mt-1 text-[10px] text-[var(--text-muted)]">{formatTimestamp(m.createdAt)}</span>
-                      )}
-                      {m.role === "assistant" && !m.streaming && (m.content || m.error) && (
-                        <div className="mt-1 flex items-center gap-2">
-                          {(m.createdAt || m.usage) && (
-                            <span className="text-[10px] text-[var(--text-muted)]">
-                              {m.createdAt && formatTimestamp(m.createdAt)}
-                              {m.createdAt && m.usage && " · "}
-                              {m.usage && formatUsage(m.usage)}
-                            </span>
-                          )}
-                          <div className={cn("flex items-center gap-2 transition-opacity", !m.error && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
-                            {m.content && <CopyMessageButton content={m.content} onCopy={copyMessage} />}
-                            {i === displayMessages.length - 1 && lastMessageIsAssistant && !streaming && (
-                              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={regenerate}>
-                                <RotateCcw className="h-3 w-3" /> {m.error ? "Retry" : "Regenerate"}
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                    message={m}
+                    live={{ reasoning: streamingReasoning, toolActivity, approval, onApprovalAnswered: chat.clearApproval }}
+                    onRegenerate={i === displayMessages.length - 1 && lastMessageIsAssistant && !streaming ? () => void regenerate() : undefined}
+                  />
                 ))
               )}
             </div>
@@ -844,85 +426,15 @@ export function AIAssistantPage() {
             )}
           </CardContent>
 
-          <div className="relative border-t border-[var(--border)] p-3">
-            {slashMatches.length > 0 && (
-              <div className="absolute inset-x-3 bottom-full mb-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg-elevated)] shadow-lg">
-                {slashMatches.map((c, idx) => (
-                  <button
-                    key={c.cmd}
-                    type="button"
-                    onMouseEnter={() => setSlashIndex(idx)}
-                    onClick={() => runSlashCommand(c)}
-                    className={cn(
-                      "flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors",
-                      idx === slashIndex ? "bg-[var(--bg-muted)]" : "hover:bg-[var(--bg-surface-hover)]",
-                    )}
-                  >
-                    <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                    <span className="font-mono text-xs text-brand-500">{c.cmd}</span>
-                    <span className="truncate text-xs text-[var(--text-muted)]">{c.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="flex items-end gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 pl-3.5 shadow-sm transition-colors focus-within:border-brand-500/60 focus-within:ring-2 focus-within:ring-[var(--ring)]">
-              <textarea
-                value={input}
-                aria-label="Message the AI assistant"
-                onChange={(e) => {
-                  setInput(e.target.value)
-                  setSlashDismissed(false)
-                }}
-                onKeyDown={(e) => {
-                  if (slashMatches.length > 0) {
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault()
-                      setSlashIndex((i) => (i + 1) % slashMatches.length)
-                      return
-                    }
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault()
-                      setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length)
-                      return
-                    }
-                    if (e.key === "Tab" || e.key === "Enter") {
-                      e.preventDefault()
-                      runSlashCommand(slashMatches[slashIndex])
-                      return
-                    }
-                    if (e.key === "Escape") {
-                      e.preventDefault()
-                      setSlashDismissed(true)
-                      return
-                    }
-                  }
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault()
-                    send()
-                  }
-                }}
-                placeholder="Ask about your fleet, or type / for commands… (Shift+Enter for a new line)"
-                rows={1}
-                className="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none"
-              />
-              {isStreamingHere ? (
-                <Button variant="secondary" className="shrink-0" size="icon" onClick={stop} data-tip="Stop generating" aria-label="Stop generating">
-                  <Square className="h-3.5 w-3.5" />
-                </Button>
-              ) : (
-                <Button
-                  className="shrink-0"
-                  size="icon"
-                  onClick={() => send()}
-                  disabled={!input.trim() || streaming}
-                  data-tip={streaming ? "Another conversation is still answering" : "Send"}
-                  aria-label="Send message"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </Button>
-              )}
-            </div>
-          </div>
+          <ChatComposer
+            answering={isStreamingHere}
+            busy={streaming}
+            draft={input}
+            onDraftChange={setInput}
+            onSend={() => void send()}
+            onCommand={runSlashCommand}
+            onStop={chat.stop}
+          />
         </Card>
       </div>
     </div>
