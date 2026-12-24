@@ -377,13 +377,16 @@ func (e *AlertEvaluator) evaluateConnection(ctx context.Context, conn connection
 }
 
 // optedInEmails looks up every account that's opted in to per-user alert
-// emails (user_preferences.notify_email) and has an email address on file.
+// emails (user_preferences.notify_email), has an email address on file and
+// may see the connection the alert is about.
 // Best-effort: a lookup failure just means no per-user recipients get added
 // this time, not a failed notification — the admin's global list still goes out.
-func (e *AlertEvaluator) optedInEmails(ctx context.Context) []string {
+func (e *AlertEvaluator) optedInEmails(ctx context.Context, connID string) []string {
 	rows, err := e.db.QueryContext(ctx, `
 		SELECT u.email FROM users u JOIN user_preferences p ON p.user_id = u.id
-		WHERE p.notify_email = 1 AND u.email != ''`)
+		LEFT JOIN user_connection_access a ON a.user_id = u.id AND a.connection_id = ?
+		WHERE p.notify_email = 1 AND u.email != ''
+			AND (u.is_admin = 1 OR COALESCE(a.level, u.default_access) <> 'none')`, connID)
 	if err != nil {
 		slog.Error("alert evaluator: loading opted-in notification emails failed", "error", err)
 		return nil
@@ -611,10 +614,10 @@ func (e *AlertEvaluator) recordConnectionHealth(ctx context.Context, conn connec
 		})
 	}
 	if status == "down" {
-		e.send(fmt.Sprintf("[CRITICAL] %s unreachable", conn.Name),
+		e.send(conn.ID, fmt.Sprintf("[CRITICAL] %s unreachable", conn.Name),
 			fmt.Sprintf("Ferrum can no longer reach %q. %s\n\nTechnical detail: %s", conn.Name, connections.Explain(fetchErr), lastError))
 	} else {
-		e.send(fmt.Sprintf("[RESOLVED] %s reachable again", conn.Name),
+		e.send(conn.ID, fmt.Sprintf("[RESOLVED] %s reachable again", conn.Name),
 			fmt.Sprintf("Ferrum has re-established contact with %q.", conn.Name))
 	}
 }

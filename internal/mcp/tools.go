@@ -124,12 +124,12 @@ var toolHandlers = map[string]toolFunc{
 	"list_pools":         toolListPools,
 }
 
-func toolClusterStatus(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolClusterStatus(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a connectionIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -140,12 +140,12 @@ func toolClusterStatus(ctx context.Context, s *Server, _ *auth.User, args json.R
 	return jsonResult(status)
 }
 
-func toolListStorage(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolListStorage(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a connectionIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -156,12 +156,12 @@ func toolListStorage(ctx context.Context, s *Server, _ *auth.User, args json.Raw
 	return jsonResult(filterResources(resources, "storage"))
 }
 
-func toolListPools(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolListPools(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a connectionIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -172,15 +172,18 @@ func toolListPools(ctx context.Context, s *Server, _ *auth.User, args json.RawMe
 	return jsonResult(filterResources(resources, "pool"))
 }
 
-func toolListConnections(ctx context.Context, s *Server, _ *auth.User, _ json.RawMessage) toolCallResult {
+func toolListConnections(ctx context.Context, s *Server, user *auth.User, _ json.RawMessage) toolCallResult {
 	list, err := s.resolver.List(ctx)
 	if err != nil {
 		return errorResult(err.Error())
 	}
-	if list == nil {
-		list = []connections.Info{}
+	seen := []connections.Info{}
+	for _, conn := range list {
+		if user.CanSee(conn.ID) {
+			seen = append(seen, conn)
+		}
 	}
-	return jsonResult(list)
+	return jsonResult(seen)
 }
 
 type connectionIDArgs struct {
@@ -201,12 +204,12 @@ func filterResources(resources []pve.ClusterResource, types ...string) []pve.Clu
 	return out
 }
 
-func toolListNodes(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolListNodes(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a connectionIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -217,12 +220,12 @@ func toolListNodes(ctx context.Context, s *Server, _ *auth.User, args json.RawMe
 	return jsonResult(filterResources(resources, "node"))
 }
 
-func toolListGuests(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolListGuests(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a connectionIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -238,12 +241,12 @@ type nodeArgs struct {
 	Node         string `json:"node"`
 }
 
-func toolGetNodeStatus(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolGetNodeStatus(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a nodeArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" {
 		return errorResult("connectionId and node are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -261,12 +264,12 @@ type guestArgs struct {
 	VMID         int    `json:"vmid"`
 }
 
-func toolGetGuestStatus(ctx context.Context, s *Server, _ *auth.User, args json.RawMessage) toolCallResult {
+func toolGetGuestStatus(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
 	var a guestArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 {
 		return errorResult("connectionId, node, type, and vmid are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessViewer)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -290,13 +293,9 @@ type powerActionArgs struct {
 	Action       string `json:"action"`
 }
 
-// toolGuestPowerAction is the one mutating tool exposed over MCP, so it
-// enforces the same admin-only rule requireAdminForMutations applies to the
-// equivalent REST endpoint — an API key minted by a non-admin user can read
-// the fleet through MCP but not act on it.
 func toolGuestPowerAction(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if user == nil || !user.IsAdmin {
-		return errorResult("admin access required for this operation")
+	if r, ok := mayChange(user); !ok {
+		return r
 	}
 	var a powerActionArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Type == "" || a.VMID == 0 || a.Action == "" {
@@ -305,7 +304,7 @@ func toolGuestPowerAction(ctx context.Context, s *Server, user *auth.User, args 
 	if !allowedPowerActions[a.Action] {
 		return errorResult("action must be one of: start, stop, shutdown, reset, suspend, resume")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessOperator)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -330,20 +329,24 @@ type mcpAlert struct {
 	TriggeredAt    string  `json:"triggeredAt"`
 }
 
-func toolListAlerts(ctx context.Context, s *Server, _ *auth.User, _ json.RawMessage) toolCallResult {
+func toolListAlerts(ctx context.Context, s *Server, user *auth.User, _ json.RawMessage) toolCallResult {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, connection_name, resource_name, metric, value, threshold, severity, triggered_at
-		FROM alert_instances WHERE status = 'active' ORDER BY triggered_at DESC LIMIT 200`)
+		SELECT id, connection_id, connection_name, resource_name, metric, value, threshold, severity, triggered_at
+		FROM alert_instances WHERE status = 'active' ORDER BY triggered_at DESC`)
 	if err != nil {
 		return errorResult(err.Error())
 	}
 	defer rows.Close()
 
 	out := []mcpAlert{}
-	for rows.Next() {
+	for rows.Next() && len(out) < 200 {
 		var a mcpAlert
-		if err := rows.Scan(&a.ID, &a.ConnectionName, &a.ResourceName, &a.Metric, &a.Value, &a.Threshold, &a.Severity, &a.TriggeredAt); err != nil {
+		var connID string
+		if err := rows.Scan(&a.ID, &connID, &a.ConnectionName, &a.ResourceName, &a.Metric, &a.Value, &a.Threshold, &a.Severity, &a.TriggeredAt); err != nil {
 			return errorResult(err.Error())
+		}
+		if !user.CanSee(connID) {
+			continue
 		}
 		out = append(out, a)
 	}
@@ -354,12 +357,21 @@ func toolListAlerts(ctx context.Context, s *Server, _ *auth.User, _ json.RawMess
 // for callers that need to build their own tool listing — the AI
 // Assistant's function-calling loop (internal/api/ai_chat.go) advertises
 // these same tools to the LLM instead of maintaining a second definition.
-func ToolDefinitions() []Tool {
-	out := make([]Tool, len(toolDefinitions))
-	for i, t := range toolDefinitions {
+func ToolDefinitions() []Tool { return toolsUpTo(auth.AccessManager) }
+
+// ToolsFor is the part of the catalog a user has some use for. Whether a
+// call is allowed depends on the connection and is decided in clientFor.
+func ToolsFor(user *auth.User) []Tool { return toolsUpTo(user.HighestAccess()) }
+
+func toolsUpTo(level auth.AccessLevel) []Tool {
+	out := make([]Tool, 0, len(toolDefinitions))
+	for _, t := range toolDefinitions {
+		if toolLevel(t.Name) > level {
+			continue
+		}
 		readOnly := IsReadOnly(t.Name)
 		t.Annotations = &toolHints{ReadOnly: readOnly, Destructive: !readOnly}
-		out[i] = t
+		out = append(out, t)
 	}
 	return out
 }
@@ -372,6 +384,23 @@ var lookOnlyTools = map[string]bool{
 	"list_guests": true, "get_guest_status": true, "list_alerts": true,
 	"cluster_status": true, "list_storage": true, "list_pools": true,
 	"list_snapshots": true,
+}
+
+// operatorTools change something an operator may change; every other
+// changing tool takes a manager.
+var operatorTools = map[string]bool{
+	"guest_power_action": true, "create_snapshot": true, "rollback_snapshot": true, "run_backup_now": true,
+}
+
+func toolLevel(name string) auth.AccessLevel {
+	switch {
+	case IsReadOnly(name):
+		return auth.AccessViewer
+	case operatorTools[name]:
+		return auth.AccessOperator
+	default:
+		return auth.AccessManager
+	}
 }
 
 // IsReadOnly reports whether a tool only reads.

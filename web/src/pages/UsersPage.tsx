@@ -14,11 +14,11 @@ import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Hint } from "@/components/ui/tooltip"
+import { AccessEditor } from "@/components/users/AccessEditor"
 import { AllApiKeysCard } from "@/components/users/AllApiKeysCard"
-import { api, ApiError } from "@/lib/api"
+import { ACCESS_LABELS, api, ApiError, type UserAccess } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 
 interface FerrumUser {
@@ -28,20 +28,19 @@ interface FerrumUser {
   isAdmin: boolean
   totpEnabled: boolean
   createdAt: string
-  roles: string[] | null
+  access?: UserAccess
 }
 
-interface Role {
-  id: string
-  name: string
-  description?: string
-  color?: string
-  isSystem: boolean
-}
+const VIEW_ALL: UserAccess = { default: "viewer", connections: {} }
 
 // The create form's pristine state — its dirty baseline. Shared by the
 // useState initializer and the post-create reset so the two can't drift.
-const CREATE_FORM_INITIAL = { username: "", email: "", password: "", isAdmin: false, roleId: "" }
+const CREATE_FORM_INITIAL = { username: "", email: "", password: "", isAdmin: false, access: VIEW_ALL }
+
+function accessSummary({ default: level, connections }: UserAccess): string {
+  const n = Object.keys(connections).length
+  return n === 0 ? ACCESS_LABELS[level] : `${ACCESS_LABELS[level]}, different on ${n}`
+}
 
 export function UsersPage() {
   const { user: me } = useAuth()
@@ -55,7 +54,6 @@ export function UsersPage() {
   const createDirty = useFormDirty(form, CREATE_FORM_INITIAL)
 
   const usersQuery = useQuery({ queryKey: ["users"], queryFn: () => api.get<FerrumUser[]>("/users/"), refetchInterval: 30_000 })
-  const rolesQuery = useQuery({ queryKey: ["roles"], queryFn: () => api.get<Role[]>("/roles") })
 
   const createMutation = useMutation({
     mutationFn: () => api.post("/users/", form),
@@ -107,18 +105,18 @@ export function UsersPage() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [editTarget, setEditTarget] = useState<FerrumUser | null>(null)
-  const [editForm, setEditForm] = useState({ email: "", password: "", isAdmin: false })
+  const [editForm, setEditForm] = useState({ email: "", password: "", isAdmin: false, access: VIEW_ALL })
   // The edit form's own starting state (password always starts blank — the
   // API omits stored credentials), re-derived whenever openEdit sets a new
   // target. While editTarget is null the form isn't rendered, so the
   // all-blank placeholder baseline is never compared against anything real.
   const editInitial = editTarget
-    ? { email: editTarget.email, password: "", isAdmin: editTarget.isAdmin }
-    : { email: "", password: "", isAdmin: false }
+    ? { email: editTarget.email, password: "", isAdmin: editTarget.isAdmin, access: editTarget.access ?? VIEW_ALL }
+    : { email: "", password: "", isAdmin: false, access: VIEW_ALL }
   const editDirty = useFormDirty(editForm, editInitial)
 
   const updateMutation = useMutation({
-    mutationFn: (input: { id: string; email?: string; password?: string; isAdmin?: boolean }) => {
+    mutationFn: (input: { id: string; email?: string; password?: string; isAdmin?: boolean; access?: UserAccess }) => {
       const { id, ...body } = input
       return api.put(`/users/${id}`, body)
     },
@@ -132,14 +130,15 @@ export function UsersPage() {
 
   function openEdit(u: FerrumUser) {
     setEditTarget(u)
-    setEditForm({ email: u.email, password: "", isAdmin: u.isAdmin })
+    setEditForm({ email: u.email, password: "", isAdmin: u.isAdmin, access: u.access ?? VIEW_ALL })
   }
 
   function submitEdit() {
     if (!editTarget) return
-    const body: { email?: string; password?: string; isAdmin?: boolean } = { isAdmin: editForm.isAdmin }
+    const body: { email?: string; password?: string; isAdmin?: boolean; access?: UserAccess } = { isAdmin: editForm.isAdmin }
     if (editForm.email !== editTarget.email) body.email = editForm.email
     if (editForm.password) body.password = editForm.password
+    if (!editForm.isAdmin) body.access = editForm.access
     updateMutation.mutate({ id: editTarget.id, ...body })
   }
   const bulkDeleteMutation = useMutation({
@@ -182,12 +181,12 @@ export function UsersPage() {
       },
       {
         id: "roles",
-        header: "Roles",
+        header: "Access",
         cell: (c) => (
           <div className="flex flex-wrap gap-1">
             {c.row.original.isAdmin && <Badge variant="brand">Admin</Badge>}
             {c.row.original.totpEnabled && <Badge variant="ok">2FA</Badge>}
-            {c.row.original.roles?.map((r) => <Badge key={r}>{r}</Badge>)}
+            {!c.row.original.isAdmin && <Badge>{accessSummary(c.row.original.access ?? VIEW_ALL)}</Badge>}
           </div>
         ),
       },
@@ -290,26 +289,13 @@ export function UsersPage() {
                   aria-describedby="password-hint"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>Role</Label>
-                <Select value={form.roleId} onValueChange={(v) => setForm({ ...form, roleId: v })}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="No role" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {rolesQuery.data?.map((r) => (
-                      <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-[var(--text-faint)]">Roles are organizational labels — effective access is admin vs non-admin (the switch below).</p>
-              </div>
             </div>
             <p id="password-hint" className="text-xs text-[var(--text-faint)]">Minimum 8 characters.</p>
             <label className="flex items-center gap-2 text-sm">
               <Switch checked={form.isAdmin} onCheckedChange={(v) => setForm({ ...form, isAdmin: v })} />
-              Grant full admin access
+              Administrator (every cluster, plus users and settings)
             </label>
+            {!form.isAdmin && <AccessEditor value={form.access} onChange={(access) => setForm({ ...form, access })} />}
             <FormError
               message={
                 createMutation.error instanceof ApiError
@@ -375,9 +361,10 @@ export function UsersPage() {
                   checked={editForm.isAdmin}
                   onCheckedChange={(v) => setEditForm({ ...editForm, isAdmin: v })}
                 />
-                Grant full admin access
+                Administrator (every cluster, plus users and settings)
               </label>
             )}
+            {!editForm.isAdmin && <AccessEditor value={editForm.access} onChange={(access) => setEditForm({ ...editForm, access })} />}
             <FormError
               message={
                 updateMutation.error instanceof ApiError

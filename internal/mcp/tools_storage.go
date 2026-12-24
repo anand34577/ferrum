@@ -29,14 +29,14 @@ func (a storageArgs) toOptions() pve.CreateStorageOptions {
 }
 
 func toolCreateStorage(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a storageArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Storage == "" || a.Type == "" {
 		return errorResult("connectionId, storage, and type are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -48,14 +48,14 @@ func toolCreateStorage(ctx context.Context, s *Server, user *auth.User, args jso
 }
 
 func toolUpdateStorage(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a storageArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Storage == "" {
 		return errorResult("connectionId and storage are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -73,14 +73,14 @@ type sdnMapArgs struct {
 }
 
 func toolCreateSDNZone(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a sdnMapArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Name == "" {
 		return errorResult("connectionId and name (the zone id) are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -101,14 +101,14 @@ type createSDNVnetArgs struct {
 }
 
 func toolCreateSDNVnet(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createSDNVnetArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Vnet == "" || a.Zone == "" {
 		return errorResult("connectionId, vnet, and zone are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -128,14 +128,14 @@ type createSDNSubnetArgs struct {
 }
 
 func toolCreateSDNSubnet(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createSDNSubnetArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Vnet == "" || a.CIDR == "" {
 		return errorResult("connectionId, vnet, and cidr are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -147,14 +147,14 @@ func toolCreateSDNSubnet(ctx context.Context, s *Server, user *auth.User, args j
 }
 
 func toolCreateSDNController(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a sdnMapArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Name == "" {
 		return errorResult("connectionId and name (the controller id) are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -166,14 +166,14 @@ func toolCreateSDNController(ctx context.Context, s *Server, user *auth.User, ar
 }
 
 func toolCreateSDNIPAM(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a sdnMapArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Name == "" {
 		return errorResult("connectionId and name (the IPAM id) are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -185,14 +185,14 @@ func toolCreateSDNIPAM(ctx context.Context, s *Server, user *auth.User, args jso
 }
 
 func toolApplySDNConfig(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a connectionIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" {
 		return errorResult("connectionId is required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -220,14 +220,14 @@ type createDiskBackedStorageArgs struct {
 }
 
 func toolCreateLVMStorage(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createDiskBackedStorageArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Devpath == "" || a.Name == "" {
 		return errorResult("connectionId, node, devpath, and name are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -240,14 +240,14 @@ func toolCreateLVMStorage(ctx context.Context, s *Server, user *auth.User, args 
 }
 
 func toolCreateLVMThinStorage(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createDiskBackedStorageArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Devpath == "" || a.Name == "" {
 		return errorResult("connectionId, node, devpath, and name are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -260,14 +260,14 @@ func toolCreateLVMThinStorage(ctx context.Context, s *Server, user *auth.User, a
 }
 
 func toolCreateDirectoryStorage(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createDiskBackedStorageArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Devpath == "" || a.Name == "" {
 		return errorResult("connectionId, node, devpath, and name are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -287,14 +287,14 @@ type createZFSPoolArgs struct {
 }
 
 func toolCreateZFSPool(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a createZFSPoolArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Name == "" || len(a.Devices) == 0 || a.RaidLevel == "" {
 		return errorResult("connectionId, node, name, devices, and raidLevel are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}

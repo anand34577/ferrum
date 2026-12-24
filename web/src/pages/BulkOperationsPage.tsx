@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TypeChip } from "@/components/ui/type-chip"
 import { api, ApiError, type ClusterResource, type ConnectionInventory } from "@/lib/api"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 // Mirrors api.bulkTarget / api.bulkActionResult (internal/api/bulk.go).
@@ -104,6 +105,9 @@ interface GuestRow {
  */
 export function BulkOperationsPage() {
   const queryClient = useQueryClient()
+  const { user } = useAuth()
+  // Deleting and re-tagging take manager; the API checks it per guest.
+  const actions = ACTIONS.filter((a) => (a.value !== "delete" && a.value !== "tag") || isAllowed(user, "manager"))
   const confirm = useConfirm()
   // Selection is a Set of row ids — DataTable's selection API. The GuestRow
   // behind each id is re-derived from `rows` wherever the full object is
@@ -123,7 +127,7 @@ export function BulkOperationsPage() {
   const rows = useMemo<GuestRow[]>(() => {
     const out: GuestRow[] = []
     for (const conn of inventory ?? []) {
-      if (!conn.online) continue
+      if (!conn.online || !isAllowed(user, "operator", conn.connectionId)) continue
       for (const res of conn.resources ?? []) {
         if (res.type !== "qemu" && res.type !== "lxc") continue
         if (res.template) continue
@@ -131,7 +135,7 @@ export function BulkOperationsPage() {
       }
     }
     return out
-  }, [inventory])
+  }, [inventory, user])
 
   function key(r: GuestRow) {
     return `${r.connId}/${r.guest.type}/${r.guest.node}/${r.guest.vmid}`
@@ -337,7 +341,7 @@ export function BulkOperationsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {ACTIONS.map((a) => (
+                    {actions.map((a) => (
                       <SelectItem key={a.value} value={a.value}>
                         {a.label}
                       </SelectItem>

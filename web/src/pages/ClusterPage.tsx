@@ -32,6 +32,7 @@ import {
   type SDNVnet,
   type SDNZone,
 } from "@/lib/api"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 import { cn } from "@/lib/utils"
 
@@ -58,7 +59,8 @@ export function ClusterPage() {
     select: veOnly,
     refetchInterval: 30_000,
   })
-  const connections = inventory ?? []
+  const { user } = useAuth()
+  const connections = (inventory ?? []).filter((c) => isAllowed(user, "manager", c.connectionId))
   const [connId, setConnId] = useState("")
   // Fall back to the first connection when connId points at one that's no
   // longer in the list (deleted elsewhere, dropped from inventory) — same

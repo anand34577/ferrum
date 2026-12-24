@@ -10,8 +10,8 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorBoundary } from "@/components/ui/error-boundary"
 import { PageHeader } from "@/components/ui/page-header"
 import { CardSkeleton } from "@/components/ui/skeleton"
-import { api, onErrorCode } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import { type AccessLevel, api, onErrorCode } from "@/lib/api"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { pages } from "@/lib/routes"
 import { SetupPage } from "@/pages/SetupPage"
 import { LoginPage } from "@/pages/LoginPage"
@@ -57,13 +57,13 @@ function PageFallback() {
 
 // Suspense sits INSIDE the animated route element so the skeleton fallback
 // fades in with the page rather than popping in ahead of it.
-function route(element: ReactElement, adminOnly = false): ReactNode {
+function route(element: ReactElement, needs?: "admin" | AccessLevel): ReactNode {
   return (
     <PageTransition>
-      {adminOnly ? (
-        <RequireAdmin>
+      {needs ? (
+        <Require level={needs}>
           <Suspense fallback={<PageFallback />}>{element}</Suspense>
-        </RequireAdmin>
+        </Require>
       ) : (
         <Suspense fallback={<PageFallback />}>{element}</Suspense>
       )}
@@ -71,12 +71,12 @@ function route(element: ReactElement, adminOnly = false): ReactNode {
   )
 }
 
-/** Route-level guard mirroring the API's admin enforcement — non-admins
- * are redirected instead of landing on pages whose data calls 403. */
-function RequireAdmin({ children }: { children: ReactNode }) {
+/** Route-level guard mirroring the API: people without the right level are
+ * redirected instead of landing on pages whose data calls are refused. */
+function Require({ level, children }: { level: "admin" | AccessLevel; children: ReactNode }) {
   const { user } = useAuth()
-  if (!user?.isAdmin) return <Navigate to="/" replace />
-  return <>{children}</>
+  const ok = level === "admin" ? user?.isAdmin : isAllowed(user, level)
+  return ok ? <>{children}</> : <Navigate to="/" replace />
 }
 
 // Which account's landing page has been used since this page was loaded or
@@ -190,17 +190,17 @@ export default function App() {
           <Route path="/pools" element={route(<PoolsPage />)} />
           <Route path="/backups" element={route(<BackupsPage />)} />
           <Route path="/ha" element={route(<HAPage />)} />
-          <Route path="/cluster" element={route(<ClusterPage />, true)} />
+          <Route path="/cluster" element={route(<ClusterPage />, "manager")} />
           <Route path="/firewall" element={route(<FirewallPage />)} />
           <Route path="/alerts" element={route(<AlertsPage />)} />
           <Route path="/tasks" element={route(<TasksPage />)} />
           <Route path="/ai-assistant" element={route(<AIAssistantPage />)} />
-          <Route path="/bulk-operations" element={route(<BulkOperationsPage />, true)} />
-          <Route path="/webhooks" element={route(<WebhooksPage />, true)} />
-          <Route path="/connections" element={route(<ConnectionsPage />, true)} />
-          <Route path="/users" element={route(<UsersPage />, true)} />
-          <Route path="/audit" element={route(<AuditPage />, true)} />
-          <Route path="/settings" element={route(<SettingsPage />, true)} />
+          <Route path="/bulk-operations" element={route(<BulkOperationsPage />, "operator")} />
+          <Route path="/webhooks" element={route(<WebhooksPage />, "admin")} />
+          <Route path="/connections" element={route(<ConnectionsPage />, "admin")} />
+          <Route path="/users" element={route(<UsersPage />, "admin")} />
+          <Route path="/audit" element={route(<AuditPage />, "admin")} />
+          <Route path="/settings" element={route(<SettingsPage />, "admin")} />
           <Route path="/profile" element={route(<ProfilePage />)} />
           <Route path="*" element={route(<NotFoundPage />)} />
         </Routes>

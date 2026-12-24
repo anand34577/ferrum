@@ -294,15 +294,14 @@ func (s *Server) Router() http.Handler {
 			r.Use(s.requireTOTPEnrolled)
 
 			r.Route("/connections", func(r chi.Router) {
-				// Everything under /connections proxies a live PVE instance;
-				// mutating it (power actions, deletes, firewall, HA, ...) is
-				// an admin operation. Reads stay available to all users.
-				r.Use(s.requireAdminForMutations)
 				r.Get("/", s.listConnections)
-				r.Post("/", s.createConnection)
-				r.Post("/test", s.testConnection)
+				r.With(s.requireAdmin).Post("/", s.createConnection)
+				r.With(s.requireAdmin).Post("/test", s.testConnection)
 
 				r.Route("/{id}", func(r chi.Router) {
+					// Who may see and change what is decided here, for every
+					// route below — see connection_access.go.
+					r.Use(s.connectionAccess)
 					r.Use(s.refreshFleetAfterChange)
 					r.Put("/", s.updateConnection)
 					r.Delete("/", s.deleteConnection)
@@ -344,15 +343,14 @@ func (s *Server) Router() http.Handler {
 						r.Get("/tasks/{upid}/status", s.pbsTaskStatus)
 						r.Get("/tasks/{upid}/log", s.pbsTaskLog)
 					})
-					r.With(s.requireAdmin).Get("/certificates", s.connectionCertificates)
+					r.With(s.requireManager).Get("/certificates", s.connectionCertificates)
 					r.With(s.requireAdmin).Post("/ssh-session", s.openConnectionSSHShell)
 
 					r.Route("/export", func(r chi.Router) {
 						// Exporting the full live inventory as IaC is
-						// sensitive infrastructure detail — admin-only
-						// regardless of the requireAdminForMutations
-						// read-passthrough this route tree otherwise allows.
-						r.Use(s.requireAdmin)
+						// sensitive infrastructure detail, more than a viewer
+						// needs.
+						r.Use(s.requireManager)
 						r.Get("/terraform", s.exportTerraform)
 						r.Get("/ansible", s.exportAnsible)
 					})
@@ -390,7 +388,7 @@ func (s *Server) Router() http.Handler {
 							r.Get("/network", s.guestAgentNetwork)
 							r.Post("/ping", s.guestAgentPing)
 							r.Post("/exec", s.guestAgentExec)
-							r.With(s.requireAdmin).Get("/exec-status", s.guestAgentExecStatus)
+							r.With(s.requireManager).Get("/exec-status", s.guestAgentExecStatus)
 							r.Post("/fsfreeze/{action}", s.guestAgentFsfreeze)
 							r.Post("/shutdown", s.guestAgentShutdown)
 							r.Post("/set-password", s.guestAgentSetPassword)
@@ -422,8 +420,8 @@ func (s *Server) Router() http.Handler {
 						r.Post("/stopall", s.stopAllGuests)
 						r.Post("/shell", s.openNodeShell)
 						r.Get("/network", s.nodeNetwork)
-						r.With(s.requireAdmin).Get("/syslog", s.nodeSyslog)
-						r.With(s.requireAdmin).Get("/journal", s.nodeJournal)
+						r.With(s.requireManager).Get("/syslog", s.nodeSyslog)
+						r.With(s.requireManager).Get("/journal", s.nodeJournal)
 						r.Get("/services", s.nodeServices)
 						r.Get("/services/{service}/state", s.nodeServiceState)
 						r.Post("/services/{service}/{action}", s.nodeServiceAction)
@@ -437,8 +435,8 @@ func (s *Server) Router() http.Handler {
 						r.Get("/storage/{storage}/content", s.storageContent)
 						r.Delete("/storage/{storage}/content/{volid}", s.deleteStorageContent)
 						r.Put("/storage/{storage}/content/{volid}/protected", s.setBackupProtected)
-						r.With(s.requireAdmin).Get("/storage/{storage}/file-restore", s.fileRestoreList)
-						r.With(s.requireAdmin).Get("/storage/{storage}/file-restore/download", s.fileRestoreDownload)
+						r.With(s.requireManager).Get("/storage/{storage}/file-restore", s.fileRestoreList)
+						r.With(s.requireManager).Get("/storage/{storage}/file-restore/download", s.fileRestoreDownload)
 						r.Post("/storage/{storage}/upload", s.uploadStorageContent)
 						r.Post("/storage/{storage}/download-url", s.downloadURLToStorage)
 
@@ -477,14 +475,14 @@ func (s *Server) Router() http.Handler {
 						r.Get("/ceph/fs", s.cephFilesystems)
 						r.Post("/ceph/fs", s.createCephFilesystem)
 
-						r.With(s.requireAdmin).Get("/dns", s.nodeDNS)
+						r.With(s.requireManager).Get("/dns", s.nodeDNS)
 						r.Put("/dns", s.updateNodeDNS)
-						r.With(s.requireAdmin).Get("/time", s.nodeTime)
+						r.With(s.requireManager).Get("/time", s.nodeTime)
 						r.Put("/time", s.updateNodeTimezone)
-						r.With(s.requireAdmin).Get("/hosts", s.nodeHosts)
+						r.With(s.requireManager).Get("/hosts", s.nodeHosts)
 						r.Put("/hosts", s.updateNodeHosts)
 
-						r.With(s.requireAdmin).Get("/certificates", s.nodeCertificates)
+						r.With(s.requireManager).Get("/certificates", s.nodeCertificates)
 						r.Post("/certificates", s.uploadNodeCertificate)
 						r.Delete("/certificates", s.deleteNodeCertificate)
 						r.Post("/certificates/acme", s.orderAcmeCertificate)
@@ -603,11 +601,9 @@ func (s *Server) Router() http.Handler {
 					})
 
 					r.Route("/access", func(r chi.Router) {
-						// Proxmox's own user/role/ACL data — not gated by
-						// requireAdminForMutations (GET) like the rest of
-						// this group, since it's read visibility into the
-						// upstream cluster's identity system, not app data.
-						r.Use(s.requireAdmin)
+						// Proxmox's own user/role/ACL data: read visibility
+						// into the cluster's identity system.
+						r.Use(s.requireManager)
 						r.Get("/users", s.pveAccessUsers)
 						r.Get("/roles", s.pveAccessRoles)
 						r.Get("/acl", s.pveAccessACL)
@@ -637,7 +633,7 @@ func (s *Server) Router() http.Handler {
 			})
 			r.Get("/search", s.globalSearch)
 			r.Route("/bulk", func(r chi.Router) {
-				r.With(s.requireAdmin).Post("/guests/action", s.bulkGuestAction)
+				r.With(s.requireOperatorSomewhere).Post("/guests/action", s.bulkGuestAction)
 			})
 
 			r.Get("/health-score", s.fleetHealthScore)
@@ -749,8 +745,8 @@ func (s *Server) Router() http.Handler {
 			r.Route("/alerts", func(r chi.Router) {
 				r.Get("/", s.listAlerts)
 				r.Get("/summary", s.alertsSummary)
-				r.With(s.requireAdminForMutations).Post("/{id}/silence", s.silenceAlert)
-				r.With(s.requireAdminForMutations).Post("/{id}/unsilence", s.unSilenceAlert)
+				r.With(s.requireOperatorSomewhere).Post("/{id}/silence", s.silenceAlert)
+				r.With(s.requireOperatorSomewhere).Post("/{id}/unsilence", s.unSilenceAlert)
 			})
 			r.Get("/connection-health", s.connectionHealth)
 

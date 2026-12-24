@@ -276,7 +276,8 @@ export function AlertsPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                adminOnly
+                needs="operator"
+                connId={c.row.original.connectionId}
                 size="sm"
                 variant="ghost"
                 loading={silencingId === c.row.original.id}
@@ -334,7 +335,8 @@ export function AlertsPage() {
         header: "",
         cell: (c) => (
           <Button
-            adminOnly
+            needs="operator"
+                connId={c.row.original.connectionId}
             size="sm"
             variant="ghost"
             loading={unsilencingId === c.row.original.id}

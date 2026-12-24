@@ -45,7 +45,7 @@ import { TypeChip } from "@/components/ui/type-chip"
 import { CreateGuestDialog } from "@/components/inventory/CreateGuestDialog"
 import { GuestDetailDialog } from "@/components/inventory/GuestDetailDialog"
 import { api, ApiError, type ClusterResource, type ConnectionInventory } from "@/lib/api"
-import { useIsAdmin } from "@/lib/auth"
+import { isAllowed, useAuth } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 import { buildConsoleUrl, openConsolePopup } from "@/lib/console"
 import { cn, formatBytes, formatPercent, formatUptime, guestDotStatus } from "@/lib/utils"
@@ -53,7 +53,8 @@ import { cn, formatBytes, formatPercent, formatUptime, guestDotStatus } from "@/
 const EXPANDED_KEY = "ferrum:inventory-expanded"
 
 export function InventoryPage() {
-  const isAdmin = useIsAdmin()
+  const { user } = useAuth()
+  const isAdmin = !!user?.isAdmin
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const location = useLocation()
@@ -239,6 +240,7 @@ export function InventoryPage() {
   // sense (each cluster has its own node set) — the action only lights up
   // when every selected guest belongs to the same connection.
   const selectedConnIds = new Set(Array.from(selected.values()).map((s) => s.connId))
+  const selectionManageable = [...selectedConnIds].every((id) => isAllowed(user, "manager", id))
   const bulkMigrateConnId = selectedConnIds.size === 1 ? [...selectedConnIds][0] : null
   const bulkMigrateNodes = (data ?? []).find((c) => c.connectionId === bulkMigrateConnId)?.resources?.filter((r) => r.type === "node") ?? []
 
@@ -477,13 +479,13 @@ export function InventoryPage() {
           <Button size="sm" variant="secondary" disabled={bulkPowerAction.isPending} onClick={() => bulkPower("reset")}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset
           </Button>
-          <Hint label={bulkMigrateConnId ? "Move every selected guest to one node" : "Select guests from a single connection to migrate them together"}>
+          {selectionManageable && <Hint label={bulkMigrateConnId ? "Move every selected guest to one node" : "Select guests from a single connection to migrate them together"}>
             <span>
               <Button size="sm" variant="secondary" disabled={!bulkMigrateConnId || bulkMigrateAction.isPending} onClick={() => setMigrateDialogOpen(true)}>
                 <Workflow className="h-3.5 w-3.5" /> Migrate
               </Button>
             </span>
-          </Hint>
+          </Hint>}
           {(bulkPowerAction.isPending || bulkMigrateAction.isPending) && <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />}
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Map())}>
             <X className="h-3.5 w-3.5" /> Clear
@@ -535,6 +537,7 @@ export function InventoryPage() {
 
       <div className="space-y-3">
         {!isError && connections.map((conn) => {
+          const canOperate = isAllowed(user, "operator", conn.connectionId)
           const nodes = (conn.resources ?? []).filter((r) => r.type === "node")
           const guestsByNode = (conn.resources ?? []).filter((r) => (r.type === "qemu" || r.type === "lxc") && guestMatches(r))
           const connGuestCount = (conn.resources ?? []).filter((r) => r.type === "qemu" || r.type === "lxc").length
@@ -570,7 +573,8 @@ export function InventoryPage() {
                 </span>
                 {conn.online && (
                   <Button
-                    adminOnly
+                    needs="manager"
+                    connId={conn.connectionId}
                     size="sm"
                     variant="secondary"
                     onClick={() => setCreateDialogConn({ connId: conn.connectionId, nodes })}
@@ -654,7 +658,7 @@ export function InventoryPage() {
                                   highlightId === guest.id && "bg-[color-mix(in_oklab,var(--color-brand-500)_16%,transparent)] ring-1 ring-[var(--ring)]",
                                 )}
                               >
-                                {isAdmin && (
+                                {canOperate && (
                                   <Checkbox
                                     checked={selected.has(`${conn.connectionId}:${guest.id}`)}
                                     onCheckedChange={() => toggleSelected(conn.connectionId, guest)}
@@ -716,7 +720,7 @@ export function InventoryPage() {
                                   {/* Direct console access — one click, no menu.
                                       Running guests only; a stopped VM/container
                                       has nothing to attach to. */}
-                                  {isAdmin && reachable && guest.status === "running" && (
+                                  {canOperate && reachable && guest.status === "running" && (
                                     <Hint label="Open console">
                                       <Button
                                         size="icon-sm"
@@ -729,12 +733,12 @@ export function InventoryPage() {
                                       </Button>
                                     </Hint>
                                   )}
-                                  {!reachable && isAdmin && (
+                                  {!reachable && canOperate && (
                                     <span className="text-xs text-[var(--text-muted)]" data-tip="Proxmox can't act on this guest until its node is back">
                                       Node {node.status ?? "unknown"}
                                     </span>
                                   )}
-                                  {isAdmin && reachable && (
+                                  {canOperate && reachable && (
                                   <DropdownMenu>
                                     <Hint label="Power & console">
                                       <DropdownMenuTrigger asChild>

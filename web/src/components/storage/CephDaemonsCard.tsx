@@ -71,7 +71,7 @@ export function CephDaemonsCard({ connId, connName, nodes }: CephDaemonsCardProp
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <p className="text-xs font-medium text-[var(--text-muted)]">Monitors</p>
-            <Button adminOnly size="sm" variant="ghost" disabled={addMon.isPending} onClick={() => addMon.mutate()}>
+            <Button needs="manager" connId={connId} size="sm" variant="ghost" disabled={addMon.isPending} onClick={() => addMon.mutate()}>
               <Plus className="h-3.5 w-3.5" /> Add on {node}
             </Button>
           </div>
@@ -80,7 +80,7 @@ export function CephDaemonsCard({ connId, connName, nodes }: CephDaemonsCardProp
               <div key={m.name} className="flex items-center gap-2 rounded-md bg-[var(--bg-muted)] px-3 py-1.5 text-sm">
                 <StatusDot status={m.quorum ? "ok" : "error"} />
                 <span className="font-mono text-xs">{m.name}</span>
-                <Button adminOnly size="icon-sm" variant="ghost" aria-label={`Remove monitor ${m.name}`} onClick={() => confirmRemoveMon(m.name)}>
+                <Button needs="manager" connId={connId} size="icon-sm" variant="ghost" aria-label={`Remove monitor ${m.name}`} onClick={() => confirmRemoveMon(m.name)}>
                   <Trash2 className="h-3 w-3" />
                 </Button>
               </div>
@@ -92,7 +92,7 @@ export function CephDaemonsCard({ connId, connName, nodes }: CephDaemonsCardProp
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <p className="text-xs font-medium text-[var(--text-muted)]">Managers</p>
-            <Button adminOnly size="sm" variant="ghost" disabled={addMgr.isPending} onClick={() => addMgr.mutate()}>
+            <Button needs="manager" connId={connId} size="sm" variant="ghost" disabled={addMgr.isPending} onClick={() => addMgr.mutate()}>
               <Plus className="h-3.5 w-3.5" /> Add on {node}
             </Button>
           </div>

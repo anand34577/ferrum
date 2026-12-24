@@ -24,11 +24,11 @@ import {
   type FirewallAlias,
   type FirewallIPSet,
 } from "@/lib/api"
-import { useIsAdmin } from "@/lib/auth"
+import { ConnectionScope, useAllowed } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 
 function ClusterFirewallSwitch({ connId }: { connId: string }) {
-  const isAdmin = useIsAdmin()
+  const canManage = useAllowed("manager", connId)
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const optionsQuery = useQuery({
@@ -66,7 +66,7 @@ function ClusterFirewallSwitch({ connId }: { connId: string }) {
 
   return (
     <label className="flex items-center gap-2 text-sm">
-      <Switch checked={enabled} onCheckedChange={(v) => void handleToggle(v)} disabled={toggle.isPending || !isAdmin} />
+      <Switch checked={enabled} onCheckedChange={(v) => void handleToggle(v)} disabled={toggle.isPending || !canManage} />
       Cluster firewall {enabled ? "enabled" : "disabled"}
     </label>
   )
@@ -151,7 +151,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
       </TabsList>
 
       <TabsContent value="aliases" className="space-y-3">
-        <Button adminOnly size="sm" variant="secondary" onClick={() => setShowAliasForm((s) => !s)}>
+        <Button needs="manager" size="sm" variant="secondary" onClick={() => setShowAliasForm((s) => !s)}>
           <Plus className="h-3.5 w-3.5" /> Add alias
         </Button>
         {showAliasForm && (
@@ -182,7 +182,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
                 <span className="font-mono text-xs text-[var(--text-muted)]">{a.cidr}</span>
               </span>
               <Hint label="Delete alias">
-                <Button adminOnly
+                <Button needs="manager"
                   size="icon"
                   variant="ghost-danger"
                   className="shrink-0"
@@ -199,7 +199,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
       </TabsContent>
 
       <TabsContent value="ipsets" className="space-y-3">
-        <Button adminOnly size="sm" variant="secondary" onClick={() => setShowIPSetForm((s) => !s)}>
+        <Button needs="manager" size="sm" variant="secondary" onClick={() => setShowIPSetForm((s) => !s)}>
           <Plus className="h-3.5 w-3.5" /> Create IP set
         </Button>
         {showIPSetForm && (
@@ -229,7 +229,7 @@ function AliasesAndIPSets({ connId }: { connId: string }) {
                 {s.comment && <span className="text-xs text-[var(--text-muted)]">{s.comment}</span>}
               </span>
               <Hint label="Delete IP set">
-                <Button adminOnly
+                <Button needs="manager"
                   size="icon"
                   variant="ghost-danger"
                   className="shrink-0"
@@ -331,12 +331,9 @@ export function FirewallPage() {
         />
       ) : (
         connections.map((c) => (
-          <ConnectionFirewall
-            key={c.connectionId}
-            connId={c.connectionId}
-            name={c.name}
-            nodes={(c.resources ?? []).filter((r) => r.type === "node")}
-          />
+          <ConnectionScope key={c.connectionId} id={c.connectionId}>
+            <ConnectionFirewall connId={c.connectionId} name={c.name} nodes={(c.resources ?? []).filter((r) => r.type === "node")} />
+          </ConnectionScope>
         ))
       )}
     </div>

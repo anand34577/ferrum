@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Hint } from "@/components/ui/tooltip"
 import { api, ApiError, type ClusterResource, type ConnectionInventory, type Pool, type PoolDetail } from "@/lib/api"
-import { AdminOnly } from "@/lib/auth"
+import { Allowed, ConnectionScope, isAllowed, useAuth } from "@/lib/auth"
 import { veOnly } from "@/lib/fleet"
 import { cn } from "@/lib/utils"
 
@@ -34,6 +34,8 @@ export function PoolsPage() {
     refetchInterval: 30_000,
   })
   const connections = inventory ?? []
+  const { user } = useAuth()
+  const manageable = connections.filter((c) => isAllowed(user, "manager", c.connectionId))
 
   const poolQueries = useQueries({
     queries: connections.map((c) => ({
@@ -113,7 +115,7 @@ export function PoolsPage() {
         />
       ) : (
         <>
-          <CollapsibleCard adminOnly title="New pool">
+          <CollapsibleCard needs="manager" title="New pool">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>Connection</Label>
@@ -122,7 +124,7 @@ export function PoolsPage() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {connections.map((c) => (
+                      {manageable.map((c) => (
                         <SelectItem key={c.connectionId} value={c.connectionId}>{c.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -146,13 +148,14 @@ export function PoolsPage() {
             const q = poolQueries[i]
             const guests = (c.resources ?? []).filter((r) => r.type === "qemu" || r.type === "lxc")
             return (
-              <Card key={c.connectionId}>
+              <ConnectionScope key={c.connectionId} id={c.connectionId}>
+              <Card>
                 <CardHeader>
                   <CardTitle>{c.name}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-1">
                   {q.isError && <ErrorState title="Couldn't load pools" onRetry={q.refetch} />}
-                  {q.data?.length === 0 && <p className="text-sm text-[var(--text-muted)]">No resource pools yet — create one above.</p>}
+                  {q.data?.length === 0 && <p className="text-sm text-[var(--text-muted)]">No resource pools yet.</p>}
                   {q.data?.map((pool) => {
                     const key = `${c.connectionId}/${pool.poolid}`
                     return (
@@ -169,6 +172,7 @@ export function PoolsPage() {
                   })}
                 </CardContent>
               </Card>
+              </ConnectionScope>
             )
           })}
         </>
@@ -237,7 +241,7 @@ function PoolRow({
           {pool.comment && <span className="truncate text-xs text-[var(--text-muted)]">{pool.comment}</span>}
         </button>
         <Hint label="Delete pool">
-          <Button adminOnly
+          <Button needs="manager"
             size="icon"
             variant="ghost-danger"
             className="shrink-0"
@@ -275,7 +279,7 @@ function PoolRow({
                 {m.vmid && <span className="font-mono text-[var(--text-muted)] tabular">#{m.vmid}</span>}
                 {m.vmid && (
                   <Hint label="Remove from pool">
-                    <Button adminOnly
+                    <Button needs="manager"
                       size="icon-sm"
                       variant="ghost-danger"
                       aria-label={`Remove ${m.name ?? m.vmid} from pool`}
@@ -292,7 +296,7 @@ function PoolRow({
               </div>
             ))}
           </div>
-          <AdminOnly>
+          <Allowed needs="manager">
           <div className="flex items-center gap-2 pt-1">
             {/* Guests on this connection, straight from inventory — no more
                 typing raw VMIDs and hoping they exist. A Combobox (not
@@ -310,7 +314,7 @@ function PoolRow({
               {!addMember.isPending && <Plus className="h-3 w-3" />} Add
             </Button>
           </div>
-          </AdminOnly>
+          </Allowed>
         </div>
       )}
     </div>

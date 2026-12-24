@@ -533,6 +533,9 @@ func (c *Client) authenticate(req *http.Request) {
 // volid, ...) so a crafted value can't add or traverse path segments in the
 // upstream PVE URL.
 func PathEscape(s string) string {
+	if s == "." || s == ".." { // url.PathEscape leaves these alone
+		return strings.ReplaceAll(s, ".", "%2E")
+	}
 	return url.PathEscape(s)
 }
 

@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sync"
+
+	"ferrum/internal/auth"
 )
 
 // bulkTarget identifies one guest, on one connection, to act on. Targets in
@@ -20,8 +23,11 @@ type bulkTarget struct {
 }
 
 // valid reports whether t has every field a real target needs.
+// nodeName is what Proxmox accepts as one.
+var nodeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
+
 func (t bulkTarget) valid() bool {
-	return t.ConnID != "" && (t.Type == "qemu" || t.Type == "lxc") && t.Node != "" && t.VMID != 0
+	return t.ConnID != "" && (t.Type == "qemu" || t.Type == "lxc") && nodeName.MatchString(t.Node) && t.VMID > 0
 }
 
 // bulkActionRequest is the body of POST /api/v1/bulk/guests/action.
@@ -127,6 +133,19 @@ func (s *Server) runBulkAction(r *http.Request, t bulkTarget, req bulkActionRequ
 	// 5xx for it.
 	if t.Type == "lxc" && (req.Action == "suspend" || req.Action == "resume") {
 		res.Error = "suspend/resume is not supported for containers"
+		return res
+	}
+
+	need := auth.AccessOperator
+	if req.Action == "delete" || req.Action == "tag" { // tags drive retention, so they are configuration
+		need = auth.AccessManager
+	}
+	switch have := userFromContext(r).AccessTo(t.ConnID); {
+	case have < auth.AccessViewer:
+		res.Error = "connection not found"
+		return res
+	case have < need:
+		res.Error = "this needs " + need.String() + " access to the cluster"
 		return res
 	}
 

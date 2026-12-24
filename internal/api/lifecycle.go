@@ -136,9 +136,10 @@ func (s *Server) lifecycleActions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	visible, args := visibleClause(userFromContext(r), "connection_id")
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT id, connection_id, connection_name, guest_type, node, vmid, guest_name, action, detail, dry_run, status, error, created_at
-		FROM lifecycle_actions ORDER BY created_at DESC LIMIT ? OFFSET ?`, limit, offset)
+		FROM lifecycle_actions WHERE `+visible+` ORDER BY created_at DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
 		return

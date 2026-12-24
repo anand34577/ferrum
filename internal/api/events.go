@@ -66,6 +66,11 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			// Rights can change while the stream is open, so they are read
+			// again rather than taken from when it was opened.
+			if user, err := s.auth.Reload(ctx, userFromContext(r).ID); err != nil || !user.CanSee(evt.ConnectionID) {
+				continue
+			}
 			payload, err := json.Marshal(evt)
 			if err != nil {
 				slog.Error("event stream: marshaling event failed", "error", err)

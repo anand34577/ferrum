@@ -1,6 +1,7 @@
 import { ChevronRight, Plus } from "lucide-react"
 import type { ReactNode } from "react"
-import { useIsAdmin } from "@/lib/auth"
+import type { AccessLevel } from "@/lib/api"
+import { useAllowed } from "@/lib/auth"
 import { Card, CardContent, CardTitle } from "@/components/ui/card"
 
 /** A Card whose body is hidden behind its title until opened — for the
@@ -15,7 +16,7 @@ export function CollapsibleCard({
   description,
   defaultOpen = false,
   className,
-  adminOnly = false,
+  needs,
   children,
 }: {
   title: ReactNode
@@ -23,12 +24,12 @@ export function CollapsibleCard({
   description?: ReactNode
   defaultOpen?: boolean
   className?: string
-  /** Rendered for administrators only — see Button's prop of the same name. */
-  adminOnly?: boolean
+  /** Rendered only for users with this level somewhere — see Button. */
+  needs?: AccessLevel
   children: ReactNode
 }) {
-  const isAdmin = useIsAdmin()
-  if (adminOnly && !isAdmin) return null
+  const allowed = useAllowed(needs ?? "none")
+  if (needs && !allowed) return null
   return (
     <Card className={className}>
       <details open={defaultOpen} className="group/collapsible">

@@ -31,14 +31,14 @@ func (a backupJobArgs) toOptions() pve.CreateBackupJobOptions {
 }
 
 func toolCreateBackupJob(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a backupJobArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Schedule == "" || a.Storage == "" {
 		return errorResult("connectionId, schedule, and storage are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -50,14 +50,14 @@ func toolCreateBackupJob(ctx context.Context, s *Server, user *auth.User, args j
 }
 
 func toolUpdateBackupJob(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a backupJobArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.JobID == "" {
 		return errorResult("connectionId and jobId are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -76,14 +76,14 @@ type runBackupArgs struct {
 }
 
 func toolRunBackupNow(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a runBackupArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.Storage == "" {
 		return errorResult("connectionId, node, and storage are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessOperator)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -112,14 +112,14 @@ func (a replicationJobArgs) toOptions() pve.CreateReplicationJobOptions {
 }
 
 func toolCreateReplicationJob(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a replicationJobArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.JobID == "" || a.Guest == 0 || a.Target == "" {
 		return errorResult("connectionId, jobId, guest, and target are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -131,14 +131,14 @@ func toolCreateReplicationJob(ctx context.Context, s *Server, user *auth.User, a
 }
 
 func toolUpdateReplicationJob(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a replicationJobArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.JobID == "" {
 		return errorResult("connectionId and jobId are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -155,14 +155,14 @@ type runReplicationArgs struct {
 }
 
 func toolRunReplicationNow(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult {
-	if r, ok := requireAdmin(user); !ok {
+	if r, ok := mayChange(user); !ok {
 		return r
 	}
 	var a runReplicationArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ConnectionID == "" || a.Node == "" || a.JobID == "" {
 		return errorResult("connectionId, node, and jobId are required")
 	}
-	client, err := s.resolver.ClientFor(ctx, a.ConnectionID)
+	client, err := s.clientFor(ctx, user, a.ConnectionID, auth.AccessManager)
 	if err != nil {
 		return errorResult(err.Error())
 	}

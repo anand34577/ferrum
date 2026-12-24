@@ -97,6 +97,20 @@ export interface User {
   email: string
   isAdmin: boolean
   totpEnabled: boolean
+  /** What a non-administrator may do; meaningless for administrators. */
+  access?: UserAccess
+}
+
+// Mirrors auth.AccessLevel / auth.Access (internal/auth/access.go). Each
+// level includes the ones before it.
+export type AccessLevel = "none" | "viewer" | "operator" | "manager"
+
+export const ACCESS_LABELS: Record<AccessLevel, string> = { none: "No access", viewer: "Viewer", operator: "Operator", manager: "Manager" }
+
+export interface UserAccess {
+  default: AccessLevel
+  /** Connections whose level differs from the default, by id. */
+  connections: Record<string, AccessLevel>
 }
 
 export interface Connection {

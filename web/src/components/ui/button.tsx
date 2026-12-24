@@ -1,7 +1,8 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { Loader2 } from "lucide-react"
 import { type ButtonHTMLAttributes, forwardRef } from "react"
-import { useIsAdmin } from "@/lib/auth"
+import type { AccessLevel } from "@/lib/api"
+import { useAllowed, useIsAdmin } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
@@ -52,12 +53,17 @@ export interface ButtonProps
   /** For actions the API only accepts from administrators: renders nothing
    * for everyone else, instead of a button that can only fail. */
   adminOnly?: boolean
+  /** The access level this action takes on `connId`, or on the surrounding
+   * ConnectionScope. Renders nothing for users who don't have it. */
+  needs?: AccessLevel
+  connId?: string
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, loading, disabled, adminOnly, children, ...props }, ref) => {
+  ({ className, variant, size, loading, disabled, adminOnly, needs, connId, children, ...props }, ref) => {
     const isAdmin = useIsAdmin()
-    if (adminOnly && !isAdmin) return null
+    const allowed = useAllowed(needs ?? "none", connId)
+    if ((adminOnly && !isAdmin) || (needs && !allowed)) return null
     return (
     <button
       ref={ref}

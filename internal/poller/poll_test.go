@@ -293,3 +293,27 @@ func TestFailedLoginsCannotPushOutTheAuditLog(t *testing.T) {
 		t.Error("an entry past the retention period was kept")
 	}
 }
+
+func TestAlertEmailsFollowAccess(t *testing.T) {
+	e := newPollEnv(t)
+	for id, access := range map[string]string{"viewer": "viewer", "none": "none", "exception": "none", "excluded": "manager"} {
+		if _, err := e.db.Exec(`INSERT INTO users (id, username, email, password_hash, is_admin, default_access, created_at, updated_at) VALUES (?, ?, ?, 'x', 0, ?, 'x', 'x')`, id, id, id, access); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.Exec(`INSERT INTO user_preferences (user_id, notify_email, updated_at) VALUES (?, 1, 'x')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, level := range map[string]string{"exception": "viewer", "excluded": "none"} {
+		if _, err := e.db.Exec(`INSERT INTO user_connection_access (user_id, connection_id, level) VALUES (?, 'c1', ?)`, id, level); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]bool{}
+	for _, email := range e.eval.optedInEmails(context.Background(), "c1") {
+		got[email] = true
+	}
+	if len(got) != 2 || !got["viewer"] || !got["exception"] {
+		t.Errorf("recipients = %v, want viewer and exception", got)
+	}
+}
