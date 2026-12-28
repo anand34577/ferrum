@@ -21,6 +21,7 @@ const {
   "/": OverviewPage,
   "/dashboard": DashboardPage,
   "/inventory": InventoryPage,
+  "/services": ServicesPage,
   "/nodes": NodeDetailPage,
   "/topology": TopologyPage,
   "/storage": StoragePage,
@@ -183,6 +184,7 @@ export default function App() {
           <Route path="/" element={route(<HomeRoute />)} />
           <Route path="/dashboard" element={route(<DashboardPage />)} />
           <Route path="/inventory" element={route(<InventoryPage />)} />
+          <Route path="/services" element={route(<ServicesPage />)} />
           <Route path="/nodes/:connId/:node" element={route(<NodeDetailPage />)} />
           <Route path="/topology" element={route(<TopologyPage />)} />
           <Route path="/storage" element={route(<StoragePage />)} />

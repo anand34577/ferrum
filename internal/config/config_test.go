@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -76,7 +77,7 @@ func TestLoadDefaultsWithoutFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load(missing file): %v", err)
 	}
-	if cfg2 != cfg {
+	if !reflect.DeepEqual(cfg2, cfg) {
 		t.Errorf("missing file gave %+v, want defaults %+v", cfg2, cfg)
 	}
 }
@@ -184,7 +185,7 @@ func TestLoadTreatsEmptyConfigFileAsNoConfig(t *testing.T) {
 			if cfg.DB.Driver != "sqlite" || cfg.DB.Path != "./data/ferrum.db" {
 				t.Errorf("db = %+v, want the sqlite defaults", cfg.DB)
 			}
-			if cfg != defaults() {
+			if !reflect.DeepEqual(cfg, defaults()) {
 				t.Errorf("cfg = %+v, want defaults %+v", cfg, defaults())
 			}
 		})

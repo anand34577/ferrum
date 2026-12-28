@@ -41,6 +41,7 @@ const pages = [
   { to: "/", label: "Fleet Overview", icon: Waypoints },
   { to: "/dashboard", label: "Custom Dashboard", icon: LayoutDashboard },
   { to: "/inventory", label: "Inventory", icon: Server },
+  { to: "/services", label: "Services / Сервисы", icon: Server },
   { to: "/topology", label: "Topology", icon: Network },
   { to: "/storage", label: "Storage", icon: Database },
   { to: "/pbs", label: "PBS Backups", icon: DatabaseBackup },

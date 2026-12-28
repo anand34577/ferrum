@@ -29,6 +29,7 @@ import (
 	"ferrum/internal/poller"
 	"ferrum/internal/pve"
 	"ferrum/internal/secrets"
+	"ferrum/internal/services"
 	"ferrum/internal/store"
 )
 
@@ -39,6 +40,7 @@ type Server struct {
 	connections *connections.Resolver
 	mcp         *mcp.Server
 	options     ServerOptions
+	services    *services.Manager
 	web         *webAssets // nil until SetWebFS is called
 
 	oidcMu sync.RWMutex
@@ -621,6 +623,9 @@ func (s *Server) Router() http.Handler {
 					})
 				})
 			})
+
+			r.Get("/services", s.listServices)
+			r.With(s.requireAdmin, s.requireSession).Post("/services/{id}/actions/{action}", s.serviceAction)
 
 			r.Route("/inventory", func(r chi.Router) {
 				r.Get("/", s.inventoryOverview)

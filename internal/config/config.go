@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"ferrum/internal/services"
 	"gopkg.in/yaml.v3"
 )
 
@@ -55,10 +56,11 @@ type OIDCConfig struct {
 }
 
 type Config struct {
-	Server ServerConfig `yaml:"server"`
-	DB     DBConfig     `yaml:"db"`
-	Secret string       `yaml:"secret"`
-	OIDC   OIDCConfig   `yaml:"oidc"`
+	Server   ServerConfig    `yaml:"server"`
+	DB       DBConfig        `yaml:"db"`
+	Secret   string          `yaml:"secret"`
+	OIDC     OIDCConfig      `yaml:"oidc"`
+	Services []services.Spec `yaml:"services"`
 }
 
 func defaults() Config {
@@ -95,6 +97,9 @@ func Load(path string) (Config, error) {
 	}
 
 	applyEnv(&cfg)
+	if err := services.Validate(cfg.Services); err != nil {
+		return cfg, err
+	}
 
 	if cfg.DB.Driver != "sqlite" && cfg.DB.Driver != "postgres" {
 		return cfg, fmt.Errorf("db.driver must be 'sqlite' or 'postgres', got %q", cfg.DB.Driver)

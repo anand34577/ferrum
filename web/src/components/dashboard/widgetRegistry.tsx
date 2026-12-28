@@ -32,6 +32,8 @@ import { UtilizationHeatmapWidget } from "./widgets/UtilizationHeatmapWidget"
 import { UtilizationHistogramWidget } from "./widgets/UtilizationHistogramWidget"
 import { UptimeLeaderboardWidget } from "./widgets/UptimeLeaderboardWidget"
 
+import { ServicesWidget } from "./widgets/ServicesWidget"
+
 export const widgetRegistry: Record<WidgetType, ComponentType<{ settings: WidgetSettings }>> = {
   "fleet-overview": FleetOverviewWidget,
   "cluster-comparison": ClusterComparisonWidget,
@@ -64,4 +66,5 @@ export const widgetRegistry: Record<WidgetType, ComponentType<{ settings: Widget
   "pool-usage": PoolUsageWidget,
   "pbs-datastores": PbsDatastoresWidget,
   "replication-status": ReplicationStatusWidget,
+  "services": ServicesWidget,
 }

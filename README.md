@@ -12,6 +12,7 @@ Fleet control for Proxmox VE — a single dashboard for every cluster and standa
 ## Features
 
 - **Fleet-wide overview** — every connection (PVE cluster, standalone node, or PBS remote) rolled up into one dashboard: node/guest counts, CPU/memory/storage, active alerts, and a drag-and-drop customizable dashboard with 20+ widgets.
+- **Application services** — optional [service catalog](docs/guide/services.md) with HTTP health checks, version reports, scoped guest links, dashboard widget and administrator-defined lifecycle actions.
 - **Inventory & operations** — nodes, VMs, and LXCs with live consoles/shells (noVNC + xterm.js), snapshots, guest agent file browser, bulk start/stop/migrate, and cross-cluster guest migration.
 - **Storage & backups** — pool usage and Ceph health across every connection, backup job status and replication, and PBS remote integration alongside native PVE storage.
 - **High availability, firewall & SDN** — HA groups/resources, cluster and per-node firewall rules, and SDN zones/VNets/subnets, all per connection.

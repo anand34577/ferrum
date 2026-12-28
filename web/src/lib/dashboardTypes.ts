@@ -30,6 +30,7 @@ export type WidgetType =
   | "pool-usage"
   | "pbs-datastores"
   | "replication-status"
+  | "services"
 
 /** A widget's own configuration — e.g. which metric a bar chart ranks by,
  * or how many rows a list shows. Lives inside the same WidgetSpec that's
@@ -103,6 +104,7 @@ export const WIDGET_CATALOG: {
   defaultSettings?: WidgetSettings
   settingsFields?: SettingField[]
 }[] = [
+  { type: "services", label: "Services / Сервисы", defaultSize: { w: 6, h: 8 } },
   { type: "fleet-overview", label: "Fleet KPI Matrix", defaultSize: { w: 12, h: 8 } },
   {
     type: "cluster-comparison",
