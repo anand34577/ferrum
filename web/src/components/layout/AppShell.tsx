@@ -71,6 +71,7 @@ const navGroups: { label: string; items: NavItemSpec[] }[] = [
       { to: "/", label: "Fleet Overview", icon: Waypoints, end: true },
       { to: "/dashboard", label: "Custom Dashboard", icon: LayoutDashboard },
       { to: "/inventory", label: "Inventory", icon: Server },
+      { to: "/services", label: "Services / Сервисы", icon: Server },
       { to: "/topology", label: "Topology", icon: Network },
     ],
   },

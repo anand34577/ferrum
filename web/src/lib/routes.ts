@@ -11,6 +11,7 @@ import { type ComponentType, lazy, type LazyExoticComponent } from "react"
 const loaders = {
   "/": () => import("@/pages/OverviewPage").then((m) => ({ default: m.OverviewPage })),
   "/dashboard": () => import("@/pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
+  "/services": () => import("@/pages/ServicesPage").then((m) => ({ default: m.ServicesPage })),
   "/inventory": () => import("@/pages/InventoryPage").then((m) => ({ default: m.InventoryPage })),
   "/nodes": () => import("@/pages/NodeDetailPage").then((m) => ({ default: m.NodeDetailPage })),
   "/topology": () => import("@/pages/TopologyPage").then((m) => ({ default: m.TopologyPage })),

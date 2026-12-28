@@ -206,6 +206,8 @@ func runServer(ctx context.Context, cfg config.Config) {
 	runLoop(func(ctx context.Context) { lifecycleEvaluator.Run(ctx, lifecycleSweepInterval) })
 
 	runLoop(digestScheduler.Run)
+	srv.ConfigureServices(cfg.Services)
+	runLoop(srv.RunServices)
 
 	distFS, err := web.DistFS()
 	if err != nil {

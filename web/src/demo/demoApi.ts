@@ -259,6 +259,7 @@ on("DELETE", "/connections/:id", ({ params }) => {
   return {}
 })
 
+on("GET", "/services", () => [])
 on("GET", "/inventory/", () => W.connections.map((c) => inventoryFor(c.id)))
 
 on("GET", "/health-score", () => ({
