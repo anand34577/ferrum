@@ -32,13 +32,13 @@ type OIDCConfig struct {
 	AllowAutoProvision bool
 	// SingleLogout opts in to RP-Initiated Logout (also ending the session
 	// at the identity provider on sign-out) — see EndSessionURL. Defaults
-	// off: it requires the admin to have registered Ferrum's post-logout
+	// off: it requires the admin to have registered PVECenter's post-logout
 	// redirect URL with the provider first (e.g. Keycloak's "Valid post
 	// logout redirect URIs"), which an existing SSO deployment upgrading to
 	// this feature hasn't necessarily done — turning it on unconditionally
 	// would have broken sign-out for them (the provider rejects the
 	// redirect with invalid_redirect_uri, stranding the browser mid-logout)
-	// instead of leaving their working, Ferrum-only sign-out alone.
+	// instead of leaving their working, PVECenter-only sign-out alone.
 	SingleLogout bool
 }
 
@@ -142,7 +142,7 @@ func (c *OIDCClient) AuthURL(state, nonce string) (string, error) {
 	return d.AuthorizationEndpoint + "?" + q.Encode(), nil
 }
 
-// Claims is the subset of ID token claims Ferrum acts on.
+// Claims is the subset of ID token claims PVECenter acts on.
 type Claims struct {
 	Subject           string
 	Email             string
@@ -150,7 +150,7 @@ type Claims struct {
 	PreferredUsername string
 	// RawIDToken is the verified ID token JWT itself, kept only so it can be
 	// handed back to the provider as id_token_hint on RP-Initiated Logout —
-	// see EndSessionURL. Ferrum's own session is a random bearer token; this
+	// see EndSessionURL. PVECenter's own session is a random bearer token; this
 	// is never used to re-authenticate a request.
 	RawIDToken string
 }
@@ -207,12 +207,12 @@ func (c *OIDCClient) Exchange(code, nonce string) (*Claims, error) {
 
 // EndSessionURL builds the RP-Initiated Logout redirect (OpenID Connect
 // RP-Initiated Logout 1.0): the browser is sent here to end the session at
-// the provider too, not just at Ferrum, then bounced back to Ferrum's login
+// the provider too, not just at PVECenter, then bounced back to PVECenter's login
 // page (same origin as the configured callback URL — never taken from the
 // request, which is attacker-controlled). ok is false when the provider
 // doesn't advertise an end_session_endpoint (optional per spec — plenty of
 // providers omit it), in which case there's nothing to redirect to and
-// Ferrum's own logout (already done by the caller) is all that happens.
+// PVECenter's own logout (already done by the caller) is all that happens.
 func (c *OIDCClient) EndSessionURL(idTokenHint string) (endSessionURL string, ok bool) {
 	d, err := c.discover()
 	if err != nil || d.EndSessionEndpoint == "" {
@@ -228,7 +228,7 @@ func (c *OIDCClient) EndSessionURL(idTokenHint string) (endSessionURL string, ok
 	return d.EndSessionEndpoint + "?" + q.Encode(), true
 }
 
-// postLogoutRedirectURI derives Ferrum's login page from the configured
+// postLogoutRedirectURI derives PVECenter's login page from the configured
 // callback URL's origin (…/api/v1/auth/oidc/callback → …/login), so it's
 // never a second thing the admin has to configure separately.
 func (c *OIDCClient) postLogoutRedirectURI() string {

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // validSchemaPropTypes are the JSON-schema type strings buildSchema (and

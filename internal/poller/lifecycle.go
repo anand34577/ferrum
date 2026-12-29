@@ -14,9 +14,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/pve"
-	"ferrum/internal/store"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/store"
 )
 
 // lifecycleFanoutLimit bounds how many connections the sweep touches at
@@ -339,7 +339,7 @@ func (e *LifecycleEvaluator) retireSnapshot(ctx context.Context, client *pve.Cli
 	return ""
 }
 
-var errTaskUnfinished = errors.New("Proxmox was still working on this when Ferrum stopped waiting; the next sweep will check again")
+var errTaskUnfinished = errors.New("Proxmox was still working on this when PVECenter stopped waiting; the next sweep will check again")
 
 // waitForTask blocks until a PVE task finishes and returns its failure, if
 // any. One failed status read doesn't mean the task failed, so those are

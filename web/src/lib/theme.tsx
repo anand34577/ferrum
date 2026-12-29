@@ -51,10 +51,10 @@ const KNOWN_LOOKS: Look[] = [
 
 const KNOWN_ACCENTS: Accent[] = ["oxide", "azure", "verdant", "violet", "slate", "amber", "rose", "teal"]
 
-const THEME_KEY = "ferrum-theme"
-const ACCENT_KEY = "ferrum-accent"
-const LOOK_KEY = "ferrum-look"
-const DENSITY_KEY = "ferrum-density"
+const THEME_KEY = "pvecenter-theme"
+const ACCENT_KEY = "pvecenter-accent"
+const LOOK_KEY = "pvecenter-look"
+const DENSITY_KEY = "pvecenter-density"
 
 interface ThemeContextValue {
   /** The stored preference — "system" means follow the OS setting. */

@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"ferrum/internal/notify"
+	"pvecenter/internal/notify"
 )
 
 func TestWebhookCRUDRequiresAdmin(t *testing.T) {

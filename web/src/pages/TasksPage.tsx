@@ -265,7 +265,7 @@ export function TasksPage() {
             loading={isLoading}
             searchPlaceholder="Search tasks by type, node, user…"
             emptyMessage={tasks.length === 0 ? "No tasks yet — actions you take on the fleet will show up here." : "No tasks match the current filters."}
-            exportName={`ferrum-tasks-${new Date().toISOString().slice(0, 10)}`}
+            exportName={`pvecenter-tasks-${new Date().toISOString().slice(0, 10)}`}
             toolbar={
               <div className="flex flex-wrap items-center gap-2">
                 <MultiSelect

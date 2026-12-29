@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // oidcPending bridges the redirect to the provider and the callback: it
@@ -63,7 +63,7 @@ func randomHex(n int) string {
 // can't be replayed against another's session (CSRF on the callback). The
 // server-side state map remains the nonce store — the cookie is only the
 // "same browser that started this" check.
-const oidcStateCookie = "ferrum_oidc_state"
+const oidcStateCookie = "pvecenter_oidc_state"
 
 // oidcStateCookiePath scopes the state cookie to the OIDC route tree it
 // belongs to; it's also the Path both set and clear must use to match.
@@ -124,7 +124,7 @@ func (s *Server) oidcLogin(w http.ResponseWriter, r *http.Request) {
 
 // oidcCallback completes the flow: verify state/nonce, exchange the code,
 // verify the ID token, provision/link the local user, and start a normal
-// Ferrum session exactly as password login would.
+// PVECenter session exactly as password login would.
 func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	oidc := s.getOIDC()
 	if oidc == nil {

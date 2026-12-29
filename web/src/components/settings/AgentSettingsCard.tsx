@@ -29,7 +29,7 @@ export function AgentSettingsCard() {
         <CardTitle className="flex items-center gap-2">
           <Bot className="h-4 w-4" /> API &amp; MCP
         </CardTitle>
-        <CardDescription>Controls whether 3rd-party apps can use Ferrum's REST API, and what the AI Assistant's tool-calling loop and external MCP clients (Claude, etc.) can do.</CardDescription>
+        <CardDescription>Controls whether 3rd-party apps can use PVECenter's REST API, and what the AI Assistant's tool-calling loop and external MCP clients (Claude, etc.) can do.</CardDescription>
       </CardHeader>
       <CardContent>
         {query.isError ? (
@@ -74,7 +74,7 @@ function AgentSettingsForm({ initial }: { initial: AgentSettings }) {
         <div>
           <p className="text-sm font-medium">Enable REST API</p>
           <p className="text-xs text-[var(--text-muted)]">
-            Lets 3rd-party applications call Ferrum's API using a user-generated API key (<code className="rounded-sm bg-[var(--bg-muted)] px-1">Authorization: Bearer …</code>).
+            Lets 3rd-party applications call PVECenter's API using a user-generated API key (<code className="rounded-sm bg-[var(--bg-muted)] px-1">Authorization: Bearer …</code>).
             On by default. Turning this off immediately rejects every API-key request — existing keys are kept, not deleted, so re-enabling restores access without reissuing tokens.
           </p>
         </div>
@@ -93,7 +93,7 @@ function AgentSettingsForm({ initial }: { initial: AgentSettings }) {
           <p className="text-sm font-medium">Enable MCP</p>
           <p className="text-xs text-[var(--text-muted)]">
             Lets external MCP clients (Claude Code, Claude Desktop, or any other MCP-capable agent) connect to <code className="rounded-sm bg-[var(--bg-muted)] px-1">/mcp</code> using
-            a user-generated MCP token. Off by default — nothing outside Ferrum can reach this endpoint until you enable it.
+            a user-generated MCP token. Off by default — nothing outside PVECenter can reach this endpoint until you enable it.
           </p>
         </div>
         <Switch aria-label="Enable MCP" checked={form.mcpEnabled} onCheckedChange={(v) => update({ ...form, mcpEnabled: v })} />

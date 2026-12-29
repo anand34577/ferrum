@@ -106,8 +106,8 @@ func TestParseChatCompletionStreamForwardsReasoningSeparatelyFromContent(t *test
 		t.Fatal("reasoning must never land in the returned message — it would pollute conversation history")
 	}
 	body2 := rec.Body.String()
-	if !strings.Contains(body2, `"ferrum_reasoning":"Let me check "`) || !strings.Contains(body2, `"ferrum_reasoning":"the nodes."`) {
-		t.Fatalf("expected reasoning chunks forwarded as ferrum_reasoning envelopes, got %q", body2)
+	if !strings.Contains(body2, `"pvecenter_reasoning":"Let me check "`) || !strings.Contains(body2, `"pvecenter_reasoning":"the nodes."`) {
+		t.Fatalf("expected reasoning chunks forwarded as pvecenter_reasoning envelopes, got %q", body2)
 	}
 }
 
@@ -276,7 +276,7 @@ func TestLooksLikeOffTopicCodeRequest(t *testing.T) {
 		{"real-world case from a local model ignoring the system prompt", "I dont know how a Sample java program looked like", true},
 		{"plain write-me-a-program phrasing", "write me a python program", true},
 		{"infra keyword present — legitimate automation ask", "write a python script using proxmoxer to migrate these VMs", false},
-		{"language mentioned without a code-request signal", "does Ferrum's backend use Go or Java?", false},
+		{"language mentioned without a code-request signal", "does PVECenter's backend use Go or Java?", false},
 		{"on-topic question, no language/code signal at all", "what's the CPU usage on node pve1?", false},
 	}
 	for _, tc := range cases {

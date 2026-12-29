@@ -13,8 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"ferrum/internal/events"
-	"ferrum/internal/notify"
+	"pvecenter/internal/events"
+	"pvecenter/internal/notify"
 )
 
 // webhookDTO is what the list/create/update endpoints return. Secret is

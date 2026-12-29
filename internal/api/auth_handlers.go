@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 func (s *Server) authSetupStatus(w http.ResponseWriter, r *http.Request) {
@@ -254,11 +254,11 @@ func (s *Server) authLoginTOTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, user)
 }
 
-// authLogout revokes the Ferrum session and, only when the admin has opted
+// authLogout revokes the PVECenter session and, only when the admin has opted
 // in (Settings → SSO → "Also sign out at the identity provider") and the
 // provider supports RP-Initiated Logout, tells the frontend where to send
 // the browser next to also end the session at the identity provider (SLO).
-// Opt-in, not automatic: the provider must have Ferrum's post-logout
+// Opt-in, not automatic: the provider must have PVECenter's post-logout
 // redirect URL registered first (e.g. Keycloak's "Valid post logout
 // redirect URIs") or it rejects the redirect with invalid_redirect_uri —
 // enabling this unconditionally for every existing SSO deployment would

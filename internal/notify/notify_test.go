@@ -28,8 +28,8 @@ func TestSplitRecipients(t *testing.T) {
 }
 
 func TestBuildMessage(t *testing.T) {
-	msg := string(buildMessage("ferrum@example.com", []string{"a@example.com", "b@example.com"}, "Alert", "body text"))
-	for _, want := range []string{"From: ferrum@example.com", "To: a@example.com, b@example.com", "Subject: Alert", "body text"} {
+	msg := string(buildMessage("pvecenter@example.com", []string{"a@example.com", "b@example.com"}, "Alert", "body text"))
+	for _, want := range []string{"From: pvecenter@example.com", "To: a@example.com, b@example.com", "Subject: Alert", "body text"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message missing %q:\n%s", want, msg)
 		}
@@ -168,7 +168,7 @@ func TestSendPlainAuthenticatesOverUnencryptedConnection(t *testing.T) {
 	// choice to skip TLS on a trusted internal relay.
 	err := sendSMTP(SMTPConfig{
 		Host: srv.host(), Port: srv.port(), Username: "alice", Password: "s3cret",
-		From: "ferrum@example.com", To: "ops@example.com", UseTLS: false,
+		From: "pvecenter@example.com", To: "ops@example.com", UseTLS: false,
 	}, "Alert", "body")
 	if err != nil {
 		t.Fatalf("sendSMTP over plaintext with auth: %v", err)
@@ -176,7 +176,7 @@ func TestSendPlainAuthenticatesOverUnencryptedConnection(t *testing.T) {
 	if want := "\x00alice\x00s3cret"; srv.gotAuthPayload != want {
 		t.Errorf("AUTH PLAIN payload = %q, want %q", srv.gotAuthPayload, want)
 	}
-	if !strings.Contains(srv.gotFrom, "ferrum@example.com") {
+	if !strings.Contains(srv.gotFrom, "pvecenter@example.com") {
 		t.Errorf("MAIL FROM = %q, missing sender", srv.gotFrom)
 	}
 	if len(srv.gotTo) != 1 || !strings.Contains(srv.gotTo[0], "ops@example.com") {
@@ -185,7 +185,7 @@ func TestSendPlainAuthenticatesOverUnencryptedConnection(t *testing.T) {
 }
 
 func TestBuildMessageHeadersCannotBeInjected(t *testing.T) {
-	msg := string(buildMessage("ferrum@example.com", []string{"a@example.com"}, "web\r\nBcc: victim@example.com\nX: y", "Zürich läuft"))
+	msg := string(buildMessage("pvecenter@example.com", []string{"a@example.com"}, "web\r\nBcc: victim@example.com\nX: y", "Zürich läuft"))
 	parsed, err := mail.ReadMessage(strings.NewReader(msg))
 	if err != nil {
 		t.Fatalf("not a valid message: %v\n%s", err, msg)
@@ -200,7 +200,7 @@ func TestBuildMessageHeadersCannotBeInjected(t *testing.T) {
 			t.Errorf("no %s header", name)
 		}
 	}
-	msg = string(buildMessage("ferrum@example.com", []string{"a@example.com"}, "Zürich läuft", "Zürich"))
+	msg = string(buildMessage("pvecenter@example.com", []string{"a@example.com"}, "Zürich läuft", "Zürich"))
 	parsed, _ = mail.ReadMessage(strings.NewReader(msg))
 	if got, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject")); err != nil || got != "Zürich läuft" {
 		t.Errorf("subject decoded to %q (%v)", got, err)

@@ -16,9 +16,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"ferrum/internal/events"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
+	"pvecenter/internal/events"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
 )
 
 // WebhookSubscription is one row of webhook_subscriptions — a third-party
@@ -54,11 +54,11 @@ const (
 	// SignatureHeader carries the hex-encoded HMAC-SHA256 of the raw request
 	// body, keyed by the subscription's secret — receivers verify it the
 	// same way GitHub/Stripe-style webhooks do.
-	SignatureHeader = "X-Ferrum-Signature"
+	SignatureHeader = "X-PVECenter-Signature"
 	// EventTypeHeader/EventIDHeader let a receiver dispatch without parsing
 	// the body first.
-	EventTypeHeader = "X-Ferrum-Event"
-	EventIDHeader   = "X-Ferrum-Delivery"
+	EventTypeHeader = "X-PVECenter-Event"
+	EventIDHeader   = "X-PVECenter-Delivery"
 
 	webhookTimeout          = 10 * time.Second
 	webhookMaxAttempts      = 4
@@ -110,7 +110,7 @@ type outboxRow struct {
 // when the process shuts down is picked up again after restart by the
 // periodic sweep. The flip side of durability: a crash between the
 // receiver's 2xx and the outbox delete can redeliver the event — receivers
-// must dedupe on the X-Ferrum-Delivery header, which is stable per event.
+// must dedupe on the X-PVECenter-Delivery header, which is stable per event.
 // Intended to be started once at boot in its own goroutine, same as
 // poller.AlertEvaluator.Run.
 func (d *WebhookDispatcher) Run(ctx context.Context, bus *events.Bus) {
@@ -212,7 +212,7 @@ func (d *WebhookDispatcher) enqueueOutbox(ctx context.Context, subscriptionID st
 // sweeps) can't hammer the same row concurrently. The guard is best-effort
 // and in-memory only — a restart, or a claim racing a crash, can deliver
 // twice. That is inherent to at-least-once delivery; receivers dedupe on
-// the X-Ferrum-Delivery header.
+// the X-PVECenter-Delivery header.
 func (d *WebhookDispatcher) dispatchOutboxRow(ctx context.Context, row outboxRow, sub WebhookSubscription) {
 	key := row.EventID + "|" + row.SubscriptionID
 	d.mu.Lock()
@@ -416,7 +416,7 @@ func (d *WebhookDispatcher) deliverWithRetry(ctx context.Context, row outboxRow,
 // deleteOutbox removes a row whose event its subscription accepted.
 // Deleting it is the last step of delivery: a crash just before this point
 // leaves the row queued and the event is redelivered on restart (dedupe on
-// X-Ferrum-Delivery).
+// X-PVECenter-Delivery).
 func (d *WebhookDispatcher) deleteOutbox(ctx context.Context, row outboxRow) {
 	if _, err := d.db.ExecContext(ctx,
 		`DELETE FROM webhook_outbox WHERE event_id = ? AND subscription_id = ?`, row.EventID, row.SubscriptionID); err != nil {
@@ -463,7 +463,7 @@ func (d *WebhookDispatcher) deliverOnce(ctx context.Context, sub WebhookSubscrip
 
 // signBody computes the hex HMAC-SHA256 of body keyed by secret — receivers
 // recompute the same digest over the raw bytes they read to verify
-// authenticity, exactly as documented for X-Ferrum-Signature.
+// authenticity, exactly as documented for X-PVECenter-Signature.
 func signBody(secret string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
@@ -519,7 +519,7 @@ func (d *WebhookDispatcher) SendTestEvent(ctx context.Context, sub WebhookSubscr
 		ID:        uuid.NewString(),
 		Type:      events.TypeTest,
 		Timestamp: time.Now().UTC(),
-		Payload:   map[string]any{"message": "This is a test event from Ferrum."},
+		Payload:   map[string]any{"message": "This is a test event from PVECenter."},
 	}
 	body, err := json.Marshal(evt)
 	if err != nil {

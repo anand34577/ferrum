@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/connections"
+	"pvecenter/internal/connections"
 )
 
 func TestFleetCacheSharesOneFetch(t *testing.T) {

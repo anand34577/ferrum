@@ -126,7 +126,7 @@ export function BackupsPage() {
   async function removeJob(connId: string, connName: string, jobId: string) {
     const ok = await confirm({
       title: `Remove job ${jobId}?`,
-      description: `Ferrum stops scheduling this vzdump job on ${connName}. Existing backups on the storage are not deleted.`,
+      description: `PVECenter stops scheduling this vzdump job on ${connName}. Existing backups on the storage are not deleted.`,
       confirmLabel: "Remove job",
     })
     if (ok) deleteJob.mutate({ connId, jobId })

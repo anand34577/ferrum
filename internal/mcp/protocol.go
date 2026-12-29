@@ -1,6 +1,6 @@
 // Package mcp implements a minimal Model Context Protocol server — the
 // "tools/list" + "tools/call" subset over the Streamable HTTP transport
-// (JSON-RPC 2.0, single POST endpoint) — so Ferrum can be added as a remote
+// (JSON-RPC 2.0, single POST endpoint) — so PVECenter can be added as a remote
 // MCP server in Claude Desktop/Claude Code. It's hand-rolled rather than
 // built on an external SDK to keep the dependency surface (and offline build
 // risk) at zero; the protocol subset used here is small and stable.

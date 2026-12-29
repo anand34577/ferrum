@@ -1,4 +1,4 @@
-/* Ferrum public site — shares the product's own brand tokens (Inter /
+/* PVECenter public site — shares the product's own brand tokens (Inter /
    Space Grotesk / JetBrains Mono, oxide accent ramp, --bg/--border/--text
    ladder) so the site and the app feel like one thing. */
 
@@ -205,8 +205,7 @@ p {
   margin-right: auto;
 }
 
-/* Ferrum's actual mark: a periodic-table tile for iron (element 26, Fe) —
- * the name's real etymology, not an arbitrary initial. Mirrors the app's own
+/* PVECenter's mark. Mirrors the app's own
  * BrandMark component (web/src/components/layout/BrandMark.tsx) exactly, so
  * this site and the product it's marketing carry the same logo. */
 .brand-mark {
@@ -219,13 +218,11 @@ p {
   color: #fff;
   flex-shrink: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 3px 4px;
-  font-family: var(--font-mono);
+  align-items: center;
+  justify-content: center;
+  font: 800 11px/1 var(--font-mono);
+  letter-spacing: -0.02em;
 }
-.brand-mark .bm-num { font-size: 7px; font-weight: 600; opacity: 0.85; line-height: 1; }
-.brand-mark .bm-sym { font-size: 12px; font-weight: 800; line-height: 1; text-align: center; letter-spacing: -0.02em; margin-top: -3px; }
 
 .navlinks {
   display: flex;

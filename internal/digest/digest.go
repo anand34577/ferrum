@@ -19,10 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/pbs"
-	"ferrum/internal/pve"
-	"ferrum/internal/store"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pbs"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/store"
 )
 
 // fanoutLimit bounds how many connections are polled concurrently while
@@ -309,10 +309,10 @@ func activeAlertCounts(ctx context.Context, db *store.DB) (critical, warning int
 // internal/notify/notify.go's buildMessage), so an HTML part would never
 // actually be used by the one delivery path this reuses.
 func (s FleetSummary) Render() (subject, plainBody string) {
-	subject = fmt.Sprintf("Ferrum fleet digest — %s", s.GeneratedAt.Format("2006-01-02"))
+	subject = fmt.Sprintf("PVECenter fleet digest — %s", s.GeneratedAt.Format("2006-01-02"))
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Ferrum Fleet Health Digest\nGenerated %s\n\n", s.GeneratedAt.Format(time.RFC3339))
+	fmt.Fprintf(&b, "PVECenter Fleet Health Digest\nGenerated %s\n\n", s.GeneratedAt.Format(time.RFC3339))
 
 	fmt.Fprintf(&b, "Connections:    %d/%d reachable\n", s.ReachableConnections, s.TotalConnections)
 	fmt.Fprintf(&b, "Nodes:          %d/%d online\n", s.OnlineNodes, s.TotalNodes)

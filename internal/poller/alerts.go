@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/events"
-	"ferrum/internal/notify"
-	"ferrum/internal/pve"
-	"ferrum/internal/store"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/events"
+	"pvecenter/internal/notify"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/store"
 )
 
 type rule struct {
@@ -317,7 +317,7 @@ func (e *AlertEvaluator) evaluateConnection(ctx context.Context, conn connection
 			case res.Status == "stopped" && e.guests[conn.ID][res.ID].wentDown:
 				values["guest_stopped"] = 1
 			default:
-				// Stopped since before Ferrum started watching, or its node
+				// Stopped since before PVECenter started watching, or its node
 				// is offline. An alert already open stays open.
 				hold = "guest_stopped"
 			}
@@ -615,10 +615,10 @@ func (e *AlertEvaluator) recordConnectionHealth(ctx context.Context, conn connec
 	}
 	if status == "down" {
 		e.send(conn.ID, fmt.Sprintf("[CRITICAL] %s unreachable", conn.Name),
-			fmt.Sprintf("Ferrum can no longer reach %q. %s\n\nTechnical detail: %s", conn.Name, connections.Explain(fetchErr), lastError))
+			fmt.Sprintf("PVECenter can no longer reach %q. %s\n\nTechnical detail: %s", conn.Name, connections.Explain(fetchErr), lastError))
 	} else {
 		e.send(conn.ID, fmt.Sprintf("[RESOLVED] %s reachable again", conn.Name),
-			fmt.Sprintf("Ferrum has re-established contact with %q.", conn.Name))
+			fmt.Sprintf("PVECenter has re-established contact with %q.", conn.Name))
 	}
 }
 

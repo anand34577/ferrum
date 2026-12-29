@@ -56,7 +56,7 @@ export function formatJSON(raw: string): string {
 }
 
 /** Parses one server-sent event line: either an OpenAI-shaped content delta,
- * or one of Ferrum's own envelopes reporting tool-call progress / a mid-
+ * or one of PVECenter's own envelopes reporting tool-call progress / a mid-
  * stream error (see internal/api/ai_chat.go). */
 export function parseSSELine(line: string): {
   delta?: string
@@ -73,13 +73,13 @@ export function parseSSELine(line: string): {
   if (payload === "[DONE]") return { done: true }
   try {
     const parsed = JSON.parse(payload)
-    if (parsed.ferrum_error) return { error: parsed.ferrum_error }
-    if (typeof parsed.ferrum_reasoning === "string") return { reasoning: parsed.ferrum_reasoning }
-    if (parsed.ferrum_tool_call) return { toolCall: { id: parsed.ferrum_tool_call.id, name: parsed.ferrum_tool_call.name, args: parsed.ferrum_tool_call.args } }
-    if (parsed.ferrum_tool_result)
-      return { toolResult: { id: parsed.ferrum_tool_result.id, name: parsed.ferrum_tool_result.name, ok: !!parsed.ferrum_tool_result.ok, result: parsed.ferrum_tool_result.result } }
-    if (parsed.ferrum_tool_approval) return { approval: parsed.ferrum_tool_approval }
-    if (parsed.ferrum_usage) return { usage: parsed.ferrum_usage }
+    if (parsed.pvecenter_error) return { error: parsed.pvecenter_error }
+    if (typeof parsed.pvecenter_reasoning === "string") return { reasoning: parsed.pvecenter_reasoning }
+    if (parsed.pvecenter_tool_call) return { toolCall: { id: parsed.pvecenter_tool_call.id, name: parsed.pvecenter_tool_call.name, args: parsed.pvecenter_tool_call.args } }
+    if (parsed.pvecenter_tool_result)
+      return { toolResult: { id: parsed.pvecenter_tool_result.id, name: parsed.pvecenter_tool_result.name, ok: !!parsed.pvecenter_tool_result.ok, result: parsed.pvecenter_tool_result.result } }
+    if (parsed.pvecenter_tool_approval) return { approval: parsed.pvecenter_tool_approval }
+    if (parsed.pvecenter_usage) return { usage: parsed.pvecenter_usage }
     return { delta: parsed.choices?.[0]?.delta?.content ?? undefined }
   } catch {
     return {}
@@ -87,7 +87,7 @@ export function parseSSELine(line: string): {
 }
 
 /** "128 tok · 42 tok/s" — the assistant-message metadata line's token half.
- * "~" prefix when the numbers are Ferrum's own estimate, not the provider's. */
+ * "~" prefix when the numbers are PVECenter's own estimate, not the provider's. */
 export function formatUsage(u: MessageUsage): string {
   const prefix = u.estimated ? "~" : ""
   const parts = [`${prefix}${u.completionTokens} tok`]

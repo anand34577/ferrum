@@ -51,12 +51,12 @@ export function buildSSHUrl(name: string): string {
 //
 // Console session tickets are single-use, so they must reach the popup
 // exactly once without transiting the URL. The popup announces itself with
-// `ferrum-console-ready`; the opener replies with `ferrum-console-params`
+// `pvecenter-console-ready`; the opener replies with `pvecenter-console-params`
 // carrying the ticketed WebSocket path and, for VNC, the PVE ticket that
 // noVNC needs to answer the RFB credentials challenge.
 
-export const CONSOLE_READY_MESSAGE = "ferrum-console-ready"
-export const CONSOLE_PARAMS_MESSAGE = "ferrum-console-params"
+export const CONSOLE_READY_MESSAGE = "pvecenter-console-ready"
+export const CONSOLE_PARAMS_MESSAGE = "pvecenter-console-params"
 
 /** The ticketed session the opener hands the popup once the latter is ready. */
 export interface ConsoleHandoff {

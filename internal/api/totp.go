@@ -11,7 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // pendingLogins bridges authLogin (password verified) to authLoginTOTP (code

@@ -22,22 +22,22 @@ export interface DisplayMessage extends AIChatMessage {
   toolCalls?: ToolCallEntry[]
   /** The model's chain-of-thought, kept separate from `content` so it can
    * render as a collapsible "Thinking" block instead of part of the answer —
-   * see internal/api/ai_chat.go's `ferrum_reasoning` SSE envelope. */
+   * see internal/api/ai_chat.go's `pvecenter_reasoning` SSE envelope. */
   reasoning?: string
   /** Set when the request failed mid-stream (see ai_chat.go's
-   * `ferrum_error`) — kept on the message itself, not just a toast, so the
+   * `pvecenter_error`) — kept on the message itself, not just a toast, so the
    * failure stays visible in the transcript after the fact. */
   error?: string
   /** When this message was sent (user) or finished streaming (assistant) —
    * ISO timestamp, rendered under the bubble. */
   createdAt?: string
   /** Token/speed accounting for an assistant reply — see ai_chat.go's
-   * `ferrum_usage` SSE envelope. */
+   * `pvecenter_usage` SSE envelope. */
   usage?: MessageUsage
 }
 
 /** Token accounting for one request/response — mirrors api.usageInfo
- * (internal/api/ai_chat.go's `ferrum_usage` SSE envelope). Real numbers when
+ * (internal/api/ai_chat.go's `pvecenter_usage` SSE envelope). Real numbers when
  * the provider reports them (any OpenAI-compatible runtime honoring
  * stream_options.include_usage), a rough ~4-chars/token estimate otherwise. */
 export interface MessageUsage {
@@ -63,7 +63,7 @@ export interface Conversation {
 
 // Per-user key: history (including tool results about the infrastructure)
 // must not be shown to the next person who signs in on a shared browser.
-const LEGACY_STORAGE_KEY = "ferrum.ai-assistant.conversations.v1"
+const LEGACY_STORAGE_KEY = "pvecenter.ai-assistant.conversations.v1"
 const storageKey = (userId: string) => `${LEGACY_STORAGE_KEY}.${userId}`
 const MAX_CONVERSATIONS = 50
 // A long-running chat (lots of tool-call evidence attached to each answer)
@@ -126,7 +126,7 @@ function titleFrom(text: string): string {
 /**
  * Multi-conversation chat history for the AI Assistant, persisted to
  * localStorage — per-browser, not synced across devices or visible to
- * Claude/Ferrum's backend. This mirrors how every mainstream chat UI keeps
+ * Claude/PVECenter's backend. This mirrors how every mainstream chat UI keeps
  * scratch conversation history: convenient, but not the system of record
  * (there's nothing here an admin or another device needs to see).
  */

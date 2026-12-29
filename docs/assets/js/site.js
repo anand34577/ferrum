@@ -2,7 +2,7 @@
 // light/dark preference model) and the mobile nav disclosure.
 (function () {
   const root = document.documentElement;
-  const KEY = "ferrum-site-theme";
+  const KEY = "pvecenter-site-theme";
 
   function apply(theme) {
     if (theme === "light") root.setAttribute("data-theme", "light");

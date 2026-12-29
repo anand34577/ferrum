@@ -1,10 +1,10 @@
 #requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  Stops and removes the "Ferrum" Windows service.
+  Stops and removes the "PVECenter" Windows service.
 
 .DESCRIPTION
-  Configuration and data under ProgramData\Ferrum are kept by default —
+  Configuration and data under ProgramData\PVECenter are kept by default —
   pass -Purge to also delete them and the installed binary.
 
 .EXAMPLE
@@ -15,19 +15,19 @@
 [CmdletBinding()]
 param(
     [switch]$Purge,
-    [string]$InstallDir = (Join-Path $env:ProgramFiles "Ferrum"),
-    [string]$DataDir = (Join-Path $env:ProgramData "Ferrum")
+    [string]$InstallDir = (Join-Path $env:ProgramFiles "PVECenter"),
+    [string]$DataDir = (Join-Path $env:ProgramData "PVECenter")
 )
 
 $ErrorActionPreference = "Stop"
 
-$existing = Get-Service -Name Ferrum -ErrorAction SilentlyContinue
+$existing = Get-Service -Name PVECenter -ErrorAction SilentlyContinue
 if ($existing) {
-    Write-Host "==> Stopping service 'Ferrum'"
-    Stop-Service -Name Ferrum -Force -ErrorAction SilentlyContinue
-    & sc.exe delete Ferrum | Out-Null
+    Write-Host "==> Stopping service 'PVECenter'"
+    Stop-Service -Name PVECenter -Force -ErrorAction SilentlyContinue
+    & sc.exe delete PVECenter | Out-Null
 } else {
-    Write-Host "==> No 'Ferrum' service registered"
+    Write-Host "==> No 'PVECenter' service registered"
 }
 
 if ($Purge) {

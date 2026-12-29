@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/pve"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pve"
 )
 
 // Synthetic, always-present alert_rules rows that back the built-in
@@ -106,7 +106,7 @@ func (e *AlertEvaluator) raiseStale(ctx context.Context, conn connections.Info, 
 	e.raiseAlert(ctx, alertInput{
 		RuleID: connectionStaleRuleID, Metric: "connection_stale", Conn: conn, ResourceID: resourceID, ResourceName: conn.Name,
 		Value: days, Threshold: limit.Hours() / 24, Severity: severity, Escalates: true,
-		Message: fmt.Sprintf("Ferrum has not successfully polled %q in %.0f day(s)", conn.Name, days),
+		Message: fmt.Sprintf("PVECenter has not successfully polled %q in %.0f day(s)", conn.Name, days),
 	})
 }
 

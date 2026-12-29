@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/pve"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/pve"
 )
 
 // Changing tools: backup and replication. Registered in tools_actions.go.

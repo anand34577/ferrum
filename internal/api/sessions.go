@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // currentSessionToken reads the raw session cookie value off the request —

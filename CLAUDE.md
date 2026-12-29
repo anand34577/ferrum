@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Ferrum is a fleet dashboard for Proxmox VE (PVE) and Proxmox Backup Server (PBS): one Go binary (module `ferrum`) serving a REST API, console WebSocket proxy, MCP endpoint and the embedded React frontend on a single port.
+PVECenter is a fleet dashboard for Proxmox VE (PVE) and Proxmox Backup Server (PBS): one Go binary (module `pvecenter`) serving a REST API, console WebSocket proxy, MCP endpoint and the embedded React frontend on a single port.
 
 ## Commands
 
@@ -19,15 +19,15 @@ npx vitest run src/lib/fleet.test.ts      # one file
 npx vitest run -t "name of test"          # by name
 
 # Backend (run in repo root)
-go build ./cmd/ferrum
-go run ./cmd/ferrum -config config.example.yaml -dev    # -dev = readable debug logs
+go build ./cmd/pvecenter
+go run ./cmd/pvecenter -config config.example.yaml -dev    # -dev = readable debug logs
 go vet ./...
 go test ./...                      # CI adds -race
 go test ./internal/api -run TestEveryConnectionRouteIsGuarded
 ```
 
-- `FERRUM_API=http://localhost:9090 npm run dev` points the dev proxy at another backend.
-- Set `FERRUM_TEST_POSTGRES_DSN` (a `postgres://` URL) to run the database tests against Postgres instead of SQLite. CI runs both.
+- `PVECENTER_API=http://localhost:9090 npm run dev` points the dev proxy at another backend.
+- Set `PVECENTER_TEST_POSTGRES_DSN` (a `postgres://` URL) to run the database tests against Postgres instead of SQLite. CI runs both.
 - `scripts/build.sh [os/arch ...|all]` or `scripts/build.ps1` makes release archives in `dist/`. Pushing a `vX.Y.Z` tag triggers the release workflow.
 - `npm run build:demo` writes to `docs/demo`, the published GitHub Pages demo. Those files are committed build output: never edit them by hand.
 
@@ -35,13 +35,13 @@ CI also runs `govulncheck`, `npm audit --audit-level=high`, the demo build, and 
 
 ## Backend architecture
 
-`cmd/ferrum/main.go` wires everything together. `internal/api/server.go` holds the `Server` struct, the entire route table (`Router()`) and the middleware; handlers live in the other `internal/api` files, grouped by area.
+`cmd/pvecenter/main.go` wires everything together. `internal/api/server.go` holds the `Server` struct, the entire route table (`Router()`) and the middleware; handlers live in the other `internal/api` files, grouped by area.
 
 **Reaching Proxmox.** `internal/connections.Resolver` turns a stored connection row into an authenticated `pve.Client` or `pbs.Client`, caching logins. There must be only one resolver: background jobs take `srv.Connections()`, because a private one would not hear about edited or deleted connections and would keep using the old host. Fleet-wide pages read through `fleetCache` (`internal/api/fleet_cache.go`, 5s TTL, shared between users); mutating requests under `/connections/{id}` invalidate it.
 
 **Background loops** started in `main.go`: the alert evaluator and the hourly lifecycle sweep (`internal/poller`), the webhook dispatcher (`internal/notify`) and the digest scheduler (`internal/digest`). Every alert goes through `raiseAlert` in `internal/poller/raise.go`. State changes are published on the in-process, best-effort `internal/events` bus, which feeds the browser's SSE stream (`/api/v1/events`) and outgoing webhooks.
 
-**Settings** are stored in the database and edited in the admin UI, then applied to the running server (see `BootstrapSettings` and the `apply*Row` functions). `config.yaml` / `FERRUM_*` only cover deployment basics; its `oidc` block is a first-boot seed that is ignored afterwards.
+**Settings** are stored in the database and edited in the admin UI, then applied to the running server (see `BootstrapSettings` and the `apply*Row` functions). `config.yaml` / `PVECENTER_*` only cover deployment basics; its `oidc` block is a first-boot seed that is ignored afterwards.
 
 **Errors.** Use `s.writeError`: it passes upstream Proxmox 4xx messages through, hides 5xx details, and keeps an upstream 401 from reaching the browser as a 401, which the frontend treats as a signed-out session.
 

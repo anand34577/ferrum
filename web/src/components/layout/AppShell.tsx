@@ -129,7 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // space shouldn't have to redo it every session.
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem("ferrum:sidebar-collapsed") === "1"
+      return localStorage.getItem("pvecenter:sidebar-collapsed") === "1"
     } catch {
       return false
     }
@@ -138,7 +138,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     setCollapsed((c) => {
       const next = !c
       try {
-        localStorage.setItem("ferrum:sidebar-collapsed", next ? "1" : "0")
+        localStorage.setItem("pvecenter:sidebar-collapsed", next ? "1" : "0")
       } catch {
         // private browsing / storage blocked — collapse still works, just doesn't persist
       }
@@ -215,7 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandMark />
           {!collapsed && (
             <div className="min-w-0">
-              <p className="font-display text-base font-semibold leading-tight tracking-tight text-[var(--sidebar-text)]">Ferrum</p>
+              <p className="font-display text-base font-semibold leading-tight tracking-tight text-[var(--sidebar-text)]">PVECenter</p>
               <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--sidebar-text-muted)]">Fleet control</p>
             </div>
           )}
@@ -251,7 +251,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu className="h-4.5 w-4.5" />
             </button>
             <button
-              onClick={() => document.dispatchEvent(new CustomEvent("ferrum:open-command-palette"))}
+              onClick={() => document.dispatchEvent(new CustomEvent("pvecenter:open-command-palette"))}
               className="hidden h-9 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)]/50 px-3 text-xs text-[var(--text-muted)] transition-all hover:border-brand-500/40 hover:bg-[var(--bg-surface)] hover:text-[var(--text)] sm:flex"
               aria-label="Open command palette"
             >
@@ -267,7 +267,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {/* Phones have no ⌘K — give the palette a visible entry point
                 where the full search field is hidden. */}
             <button
-              onClick={() => document.dispatchEvent(new CustomEvent("ferrum:open-command-palette"))}
+              onClick={() => document.dispatchEvent(new CustomEvent("pvecenter:open-command-palette"))}
               className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text)] sm:hidden"
               aria-label="Search inventory and commands"
             >

@@ -48,8 +48,7 @@
   --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
 
-  /* Ferrum's default brand color is oxide — the color of weathered iron, and
-     the namesake reaction (ferrum + oxygen = rust). The ramp itself lives in
+  /* PVECenter's default brand color is oxide, a rust orange. The ramp itself lives in
      --accent-* below (a runtime token, like --elev-* for shadows) so a user's
      accent preference can repaint every brand-* utility by swapping those
      variables via [data-accent] — Tailwind v4 inlines @theme color values
@@ -110,7 +109,7 @@
   --text-faint: #666c77;
   --ring: var(--accent-600);
 
-  /* Default accent ramp — oxide, the color of weathered iron (see the brand
+  /* Default accent ramp — oxide, a rust orange (see the brand
      comment in @theme above). A user's accent preference is persisted server-
      side (PUT /auth/me/preferences) and applied as [data-accent] on <html>;
      the presets below override this ramp, and [data-accent] wins over :root
@@ -126,7 +125,7 @@
   --accent-800: #5e2c13;
 
   /* Status hues are deliberately spaced away from the brand oxide (~18°)
-     so "this needs attention" never gets mistaken for "this is Ferrum's
+     so "this needs attention" never gets mistaken for "this is PVECenter's
      accent": ok is green (~150°), warn is gold (~42°), error is crimson
      (~4°). */
   --status-ok: #1a7a42;

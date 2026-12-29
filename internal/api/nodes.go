@@ -13,7 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func (s *Server) nodeStatus(w http.ResponseWriter, r *http.Request) {
@@ -891,7 +891,7 @@ const uploadStorageContentLimit = 8 << 30 // 8 GiB
 
 func (s *Server) uploadStorageContent(w http.ResponseWriter, r *http.Request) {
 	// A multi-GB body outlasts the server's 60s Read/WriteTimeout (see
-	// cmd/ferrum/main.go); lift both for this request or the upload dies
+	// cmd/pvecenter/main.go); lift both for this request or the upload dies
 	// mid-stream with "i/o timeout".
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})

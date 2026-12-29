@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/pve"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pve"
 )
 
 // fleetFanoutLimit bounds how many connections are polled concurrently per
@@ -22,7 +22,7 @@ const fleetFanoutLimit = 8
 // landing page: one call that rolls every configured Proxmox cluster/server
 // up into comparable per-connection summaries — node/guest counts, weighted
 // CPU utilization, memory, storage by plugin type, cluster identity, and
-// active Ferrum alerts. Widgets and the Overview page render directly from
+// active PVECenter alerts. Widgets and the Overview page render directly from
 // this instead of re-aggregating raw cluster/resources client-side.
 type fleetOverview struct {
 	// PBS entries carry only the identity/health fields (Online, Error,
@@ -128,7 +128,7 @@ func (s *Server) fleetOverviewHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 
-	// Active alerts grouped per connection (Ferrum's own alert engine).
+	// Active alerts grouped per connection (PVECenter's own alert engine).
 	alertsByConn := map[string]fleetAlertSummary{}
 	alertRows, err := s.db.QueryContext(r.Context(), `
 		SELECT connection_id, severity, COUNT(*) FROM alert_instances

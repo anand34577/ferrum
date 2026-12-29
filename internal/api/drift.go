@@ -15,7 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 // --- Baseline capture/clear ---

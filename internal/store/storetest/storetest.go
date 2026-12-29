@@ -11,18 +11,18 @@ import (
 
 	"github.com/google/uuid"
 
-	"ferrum/internal/config"
-	"ferrum/internal/store"
+	"pvecenter/internal/config"
+	"pvecenter/internal/store"
 )
 
 // Open returns a freshly migrated and seeded database that disappears with
-// the test: a SQLite file, or — with FERRUM_TEST_POSTGRES_DSN set — a schema
+// the test: a SQLite file, or — with PVECENTER_TEST_POSTGRES_DSN set — a schema
 // of its own in that Postgres database. Going through one helper is what lets
 // CI run every test that touches the database against both.
 func Open(t *testing.T) *store.DB {
 	t.Helper()
-	cfg := config.DBConfig{Driver: "sqlite", Path: filepath.Join(t.TempDir(), "ferrum.db")}
-	if dsn := os.Getenv("FERRUM_TEST_POSTGRES_DSN"); dsn != "" {
+	cfg := config.DBConfig{Driver: "sqlite", Path: filepath.Join(t.TempDir(), "pvecenter.db")}
+	if dsn := os.Getenv("PVECENTER_TEST_POSTGRES_DSN"); dsn != "" {
 		cfg = config.DBConfig{Driver: "postgres", DSN: postgresSchema(t, dsn)}
 	}
 	db, err := store.Open(cfg)
@@ -50,7 +50,7 @@ func postgresSchema(t *testing.T, dsn string) string {
 	})
 	u, err := url.Parse(dsn)
 	if err != nil {
-		t.Fatalf("FERRUM_TEST_POSTGRES_DSN must be a postgres:// URL: %v", err)
+		t.Fatalf("PVECENTER_TEST_POSTGRES_DSN must be a postgres:// URL: %v", err)
 	}
 	q := u.Query()
 	q.Set("search_path", schema)

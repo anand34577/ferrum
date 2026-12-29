@@ -3,10 +3,10 @@
 // free of inline-script allowances.
 (function () {
   try {
-    var stored = localStorage.getItem("ferrum-theme");
+    var stored = localStorage.getItem("pvecenter-theme");
     var dark = stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     if (dark) document.documentElement.classList.add("dark");
-    var look = localStorage.getItem("ferrum-look");
+    var look = localStorage.getItem("pvecenter-look");
     var knownLooks = ["proxmox", "terminal", "glassFlightDeck", "midnight", "paper"];
     if (knownLooks.indexOf(look) !== -1) document.documentElement.dataset.look = look;
     var meta = document.querySelector('meta[name="theme-color"]');

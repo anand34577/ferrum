@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/notify"
-	"ferrum/internal/store"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/notify"
+	"pvecenter/internal/store"
 )
 
 // checkInterval is how often the scheduler wakes up to ask "is a digest

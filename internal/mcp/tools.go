@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/connections"
-	"ferrum/internal/pve"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pve"
 )
 
 type toolFunc func(ctx context.Context, s *Server, user *auth.User, args json.RawMessage) toolCallResult
@@ -20,7 +20,7 @@ var allowedPowerActions = map[string]bool{
 var toolDefinitions = []Tool{
 	{
 		Name:        "list_connections",
-		Description: "List every Proxmox VE connection (cluster/host) Ferrum manages.",
+		Description: "List every Proxmox VE connection (cluster/host) PVECenter manages.",
 		InputSchema: schemaRequired(nil),
 	},
 	{

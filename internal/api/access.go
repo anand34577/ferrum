@@ -8,7 +8,7 @@ import (
 
 // Read-only visibility into Proxmox's own user/permission system — realms,
 // accounts, roles, and ACLs — distinct from this app's local user/role
-// tables (see users.go), which only govern access to Ferrum itself. No
+// tables (see users.go), which only govern access to PVECenter itself. No
 // mutation here: creating/editing PVE users, tokens, or ACLs stays in
 // Proxmox's own UI.
 

@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/pve"
-	"ferrum/internal/store"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/store"
+	"pvecenter/internal/store/storetest"
 )
 
 func newTestEvaluator(t *testing.T) (*AlertEvaluator, *store.DB) {

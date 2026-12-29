@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/events"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/events"
 )
 
 // IsSystemRule reports whether a rule id belongs to one of the built-in

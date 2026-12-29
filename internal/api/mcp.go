@@ -24,25 +24,25 @@ func (s *Server) mcpAuth(next func(w http.ResponseWriter, r *http.Request)) http
 			return
 		}
 		if !agentSettings.mcpEnabled {
-			writeErrorCode(w, http.StatusForbidden, "mcp_disabled", "MCP is disabled for this Ferrum instance — an admin must enable it in Settings")
+			writeErrorCode(w, http.StatusForbidden, "mcp_disabled", "MCP is disabled for this PVECenter instance — an admin must enable it in Settings")
 			return
 		}
 
 		key := bearerAPIKey(r)
 		if key == "" {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="ferrum-mcp"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="pvecenter-mcp"`)
 			writeErrorMsg(w, http.StatusUnauthorized, "an MCP API key is required — create one under Profile > API Keys")
 			return
 		}
 		user, err := s.auth.AuthenticateMCPKey(r.Context(), key)
 		if err != nil {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="ferrum-mcp", error="invalid_token"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="pvecenter-mcp", error="invalid_token"`)
 			writeErrorMsg(w, http.StatusUnauthorized, "invalid, revoked, or non-MCP-scoped API key")
 			return
 		}
 
 		if s.blockedByTOTPPolicy(user) {
-			writeErrorCode(w, http.StatusForbidden, "totp_required", "this Ferrum instance requires administrators to use two-factor authentication — enable it on your profile, then use this key again")
+			writeErrorCode(w, http.StatusForbidden, "totp_required", "this PVECenter instance requires administrators to use two-factor authentication — enable it on your profile, then use this key again")
 			return
 		}
 

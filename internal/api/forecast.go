@@ -12,7 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 // Capacity forecasting projects when a node's disk/memory/CPU usage will

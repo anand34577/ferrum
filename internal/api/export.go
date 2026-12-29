@@ -9,8 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/export"
-	"ferrum/internal/pve"
+	"pvecenter/internal/export"
+	"pvecenter/internal/pve"
 )
 
 // exportFanoutLimit bounds how many per-guest GuestConfig (and, for the

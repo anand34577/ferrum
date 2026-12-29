@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"ferrum/internal/store"
+	"pvecenter/internal/store"
 )
 
 // Settings is the single (id=1) digest_settings row — same single-row

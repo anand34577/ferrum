@@ -13,7 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/pbs"
+	"pvecenter/internal/pbs"
 )
 
 // pbsCall resolves the PBS client for connID and runs fn against it. When

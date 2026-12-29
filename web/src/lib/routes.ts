@@ -35,7 +35,7 @@ const loaders = {
 
 export type RoutePath = keyof typeof loaders
 
-const RELOAD_FLAG = "ferrum:chunk-reload"
+const RELOAD_FLAG = "pvecenter:chunk-reload"
 
 /** A tab left open across an upgrade still references the previous build's
  * hashed chunk names, which the new binary no longer serves — every lazy

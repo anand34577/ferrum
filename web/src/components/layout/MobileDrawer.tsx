@@ -22,7 +22,7 @@ export function MobileDrawer({ open, onOpenChange, children }: { open: boolean; 
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--sidebar-border)] pl-4 pr-2">
             <div className="flex items-center gap-2.5">
               <BrandMark />
-              <span className="font-display text-base font-semibold tracking-tight text-[var(--sidebar-text)]">Ferrum</span>
+              <span className="font-display text-base font-semibold tracking-tight text-[var(--sidebar-text)]">PVECenter</span>
             </div>
             <DialogPrimitive.Close
               className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] hover:bg-[var(--sidebar-active-bg)] hover:text-[var(--sidebar-text)]"

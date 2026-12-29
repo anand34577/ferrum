@@ -178,7 +178,7 @@ function OIDCSettingsForm({ initial }: { initial: OIDCSettings }) {
           <Input
             value={form.redirectUrl}
             onChange={(e) => setForm({ ...form, redirectUrl: e.target.value })}
-            placeholder="https://ferrum.example.com/api/v1/auth/oidc/callback"
+            placeholder="https://pvecenter.example.com/api/v1/auth/oidc/callback"
           />
           <p className="text-xs text-[var(--text-muted)]">Register this exact URL as a redirect/callback URI with your provider.</p>
         </div>

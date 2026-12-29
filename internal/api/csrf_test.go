@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store/storetest"
 )
 
 // doWithHeaders is e.do plus arbitrary extra headers, which the origin-check
@@ -133,7 +133,7 @@ func TestOriginCheckBehindProxyPrefersForwardedHost(t *testing.T) {
 	e := newTestEnvBehindProxy(t)
 
 	forwarded := map[string]map[string]string{
-		"origin matching forwarded host":  {"Origin": "https://ferrum.example.com", "X-Forwarded-Host": "ferrum.example.com"},
+		"origin matching forwarded host":  {"Origin": "https://pvecenter.example.com", "X-Forwarded-Host": "pvecenter.example.com"},
 		"fallback to Host without header": {"Origin": "http://example.com"},
 	}
 	for name, headers := range forwarded {
@@ -145,7 +145,7 @@ func TestOriginCheckBehindProxyPrefersForwardedHost(t *testing.T) {
 	// A foreign origin is blocked even with the forwarding headers present.
 	if rec := e.doWithHeaders(t, http.MethodPost, "/api/v1/auth/login",
 		map[string]string{"username": "admin", "password": "wrong"}, nil,
-		map[string]string{"Origin": "https://evil.example", "X-Forwarded-Host": "ferrum.example.com"}); rec.Code != http.StatusForbidden {
+		map[string]string{"Origin": "https://evil.example", "X-Forwarded-Host": "pvecenter.example.com"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-site login behind proxy status = %d, want 403", rec.Code)
 	}
 }

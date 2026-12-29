@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/pve"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/pve"
 )
 
 // Changing tools: node operations. Registered in tools_actions.go.

@@ -50,7 +50,7 @@ import { veOnly } from "@/lib/fleet"
 import { buildConsoleUrl, openConsolePopup } from "@/lib/console"
 import { cn, formatBytes, formatPercent, formatUptime, guestDotStatus } from "@/lib/utils"
 
-const EXPANDED_KEY = "ferrum:inventory-expanded"
+const EXPANDED_KEY = "pvecenter:inventory-expanded"
 
 export function InventoryPage() {
   const { user } = useAuth()

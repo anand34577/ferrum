@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/events"
-	"ferrum/internal/pve"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/events"
+	"pvecenter/internal/pve"
 )
 
 func nodeAt(cpu float64) []pve.ClusterResource {

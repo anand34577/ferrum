@@ -7,9 +7,9 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
+	"pvecenter/internal/store/storetest"
 )
 
 func bootstrapTestUser(t *testing.T, svc *Service) (userID string) {

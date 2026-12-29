@@ -1,6 +1,6 @@
 name: Release
 
-# Cross-compiles ferrum for Linux/Windows/macOS and publishes the archives
+# Cross-compiles pvecenter for Linux/Windows/macOS and publishes the archives
 # (plus a checksums.txt) as GitHub Release assets whenever a "vX.Y.Z" tag is
 # pushed — a thin wrapper around scripts/build.sh, so a local
 # `scripts/build.sh all` produces the exact same artifacts. Also builds and
@@ -111,6 +111,6 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
           files: |
-            dist/ferrum_*.tar.gz
-            dist/ferrum_*.zip
+            dist/pvecenter_*.tar.gz
+            dist/pvecenter_*.zip
             dist/checksums.txt

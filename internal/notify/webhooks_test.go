@@ -15,10 +15,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"ferrum/internal/events"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/events"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
+	"pvecenter/internal/store/storetest"
 )
 
 func openTestDB(t *testing.T) *store.DB {

@@ -25,7 +25,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           {children}
         </div>
         <p className="panel-label mt-4 text-center text-[10px] text-[var(--text-faint)]">
-          Ferrum · Proxmox fleet control
+          PVECenter · Proxmox fleet control
         </p>
       </div>
     </div>

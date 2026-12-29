@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 // genMemPoints builds a synthetic node RRD series for the "mem" metric:

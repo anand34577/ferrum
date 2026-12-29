@@ -98,7 +98,7 @@ function SystemSettingsForm({ initial }: { initial: SystemSettings }) {
         />
         <p className="text-xs text-[var(--text-muted)]">
           Comma-separated origins allowed to call the REST API directly from a browser (e.g. a 3rd-party web app using an API key). Leave blank (the default) to
-          keep the API same-origin only — this has no effect on Ferrum's own web app, which always works.
+          keep the API same-origin only — this has no effect on PVECenter's own web app, which always works.
         </p>
       </div>
       <FormError

@@ -124,7 +124,7 @@ export function Allowed({ needs, connId, children }: { needs: AccessLevel; connI
   return useAllowed(needs, connId) ? <>{children}</> : null
 }
 
-/** For Ferrum's own settings: connections, users, alert rules, webhooks. */
+/** For PVECenter's own settings: connections, users, alert rules, webhooks. */
 // eslint-disable-next-line react/only-export-components
 export function useIsAdmin(): boolean {
   return useContext(AuthContext)?.user?.isAdmin ?? false

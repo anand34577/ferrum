@@ -12,7 +12,7 @@ import (
 )
 
 // Fleet health score is a single 0-100 rollup per connection, combining
-// signals Ferrum already collects elsewhere — no new polling or data
+// signals PVECenter already collects elsewhere — no new polling or data
 // collection is added here. The formula below is the whole scoring
 // contract; a reviewer should be able to sanity-check any score by reading
 // it, not by re-deriving it from the code.
@@ -59,7 +59,7 @@ type healthScoreResult struct {
 }
 
 // healthScoreInputs is everything computeHealthScore needs, gathered by the
-// handler from data Ferrum already has. Kept as a plain struct so the
+// handler from data PVECenter already has. Kept as a plain struct so the
 // scoring math is trivially unit-testable with synthetic values.
 type healthScoreInputs struct {
 	// ReachabilityKnown is false when there's no connection_health row yet

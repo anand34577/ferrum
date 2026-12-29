@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"time"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // oidcRow is the single (id=1) oidc_settings row — admin-editable via the
@@ -99,7 +99,7 @@ type oidcSettingsResponse struct {
 	RedirectURL        string `json:"redirectUrl"`
 	AllowAutoProvision bool   `json:"allowAutoProvision"`
 	SingleLogout       bool   `json:"singleLogout"`
-	// PostLogoutRedirectURL is what Ferrum will ask the provider to send the
+	// PostLogoutRedirectURL is what PVECenter will ask the provider to send the
 	// browser back to for RP-Initiated Logout — the admin needs to register
 	// this exact URL with the provider (e.g. Keycloak's "Valid post logout
 	// redirect URIs") before turning SingleLogout on, or the provider

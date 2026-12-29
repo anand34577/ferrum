@@ -2,7 +2,7 @@
  * Copies text to the clipboard, resolving true on success.
  *
  * `navigator.clipboard` only exists in a secure context (HTTPS or
- * localhost). Ferrum is routinely reached at http://<lan-ip>:8080, where it
+ * localhost). PVECenter is routinely reached at http://<lan-ip>:8080, where it
  * is `undefined` — so the bare `navigator.clipboard.writeText(...)` calls
  * this replaces threw a TypeError before their `.catch` could run, and the
  * copy button for a just-created API key (shown exactly once) did nothing.

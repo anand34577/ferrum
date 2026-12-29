@@ -33,7 +33,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { error: Error 
       <div className="flex flex-col items-center justify-center gap-2 p-12 text-center" role="alert">
         <p className="text-sm font-medium">Something went wrong on this page</p>
         <p className="max-w-md text-xs text-[var(--text-muted)]">
-          Try again, or switch to another page — the rest of Ferrum keeps working.
+          Try again, or switch to another page — the rest of PVECenter keeps working.
         </p>
         <button
           className="mt-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-muted)]"

@@ -5,7 +5,7 @@ import { api } from "@/lib/api"
  * Mirrors the server's internal/events.Event (see internal/api/events.go) —
  * keep the field names in sync with that struct's JSON tags.
  */
-export interface FerrumEvent {
+export interface PVECenterEvent {
   id: string
   type: string
   connectionId?: string
@@ -27,7 +27,7 @@ export interface UseEventStreamOptions {
   maxBuffered?: number
   /** Called for every event as it arrives, in addition to the buffered
    * `events` list — handy for a reducer/store rather than local state. */
-  onEvent?: (evt: FerrumEvent) => void
+  onEvent?: (evt: PVECenterEvent) => void
   /** Set to false to not connect at all (e.g. while a page that doesn't
    * need live updates is mounted). Default true. */
   enabled?: boolean
@@ -43,7 +43,7 @@ export interface UseEventStreamResult {
   status: EventStreamStatus
   /** The most recently buffered events, oldest first, capped at
    * maxBuffered. */
-  events: FerrumEvent[]
+  events: PVECenterEvent[]
   /** Clears the buffered events list without affecting the connection. */
   clear: () => void
 }
@@ -71,7 +71,7 @@ const AUTH_PROBE_THRESHOLD = 3
 export function useEventStream(options: UseEventStreamOptions = {}): UseEventStreamResult {
   const { types, maxBuffered = DEFAULT_MAX_BUFFERED, onEvent, enabled = true, onStatusChange } = options
   const [status, setStatus] = useState<EventStreamStatus>("connecting")
-  const [events, setEvents] = useState<FerrumEvent[]>([])
+  const [events, setEvents] = useState<PVECenterEvent[]>([])
 
   // Keep the latest callback/filter in refs so the connect effect below
   // doesn't need them in its dependency array — reconnecting the whole
@@ -117,9 +117,9 @@ export function useEventStream(options: UseEventStreamOptions = {}): UseEventStr
       }
 
       source.onmessage = (msg: MessageEvent<string>) => {
-        let evt: FerrumEvent
+        let evt: PVECenterEvent
         try {
-          evt = JSON.parse(msg.data) as FerrumEvent
+          evt = JSON.parse(msg.data) as PVECenterEvent
         } catch {
           return // malformed payload — drop rather than crash the stream
         }

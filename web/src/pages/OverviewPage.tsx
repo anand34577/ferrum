@@ -502,7 +502,7 @@ export function OverviewPage() {
               <Skeleton className="mt-3 h-20" />
             ) : alerts.length === 0 ? (
               <p className="py-4 text-center text-sm text-[var(--text-muted)]">
-                {totals.offline.length > 0 ? "No active alerts from the hosts Ferrum can reach." : "No active alerts — every threshold is holding."}
+                {totals.offline.length > 0 ? "No active alerts from the hosts PVECenter can reach." : "No active alerts — every threshold is holding."}
               </p>
             ) : (
               <ul className="mt-3 space-y-2">

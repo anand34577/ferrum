@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/connections"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store/storetest"
 )
 
 func newTestServer(t *testing.T) *Server {

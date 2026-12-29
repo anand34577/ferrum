@@ -86,7 +86,7 @@ describe("parseConsoleParams", () => {
     expect(parseConsoleParams({ type: CONSOLE_PARAMS_MESSAGE, wsPath: "" })).toBeNull()
     expect(parseConsoleParams(null)).toBeNull()
     expect(parseConsoleParams(undefined)).toBeNull()
-    expect(parseConsoleParams("ferrum-console-params")).toBeNull()
+    expect(parseConsoleParams("pvecenter-console-params")).toBeNull()
   })
 })
 

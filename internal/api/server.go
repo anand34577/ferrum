@@ -1,4 +1,4 @@
-// Package api wires together HTTP handlers for Ferrum's REST API.
+// Package api wires together HTTP handlers for PVECenter's REST API.
 package api
 
 import (
@@ -19,17 +19,17 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/connections"
-	"ferrum/internal/digest"
-	"ferrum/internal/events"
-	"ferrum/internal/mcp"
-	"ferrum/internal/notify"
-	"ferrum/internal/pbs"
-	"ferrum/internal/poller"
-	"ferrum/internal/pve"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/digest"
+	"pvecenter/internal/events"
+	"pvecenter/internal/mcp"
+	"pvecenter/internal/notify"
+	"pvecenter/internal/pbs"
+	"pvecenter/internal/poller"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
 )
 
 type Server struct {
@@ -48,7 +48,7 @@ type Server struct {
 	digestScheduler *digest.Scheduler      // its SetNotifier is called when the notification settings are saved; nil until SetDigestScheduler is called
 	notify          *notify.Notifier       // never nil — Notify is a no-op when no channel is enabled
 
-	events   *events.Bus               // in-process pub/sub backing SSE and outgoing webhooks; nil until SetEventBus is called (see cmd/ferrum/main.go)
+	events   *events.Bus               // in-process pub/sub backing SSE and outgoing webhooks; nil until SetEventBus is called (see cmd/pvecenter/main.go)
 	webhooks *notify.WebhookDispatcher // nil until SetWebhookDispatcher is called
 
 	securityMu       sync.RWMutex
@@ -110,7 +110,7 @@ type ServerOptions struct {
 	// any request whose X-Forwarded-Proto is https.
 	SecureCookies bool
 	// BehindProxy enables trusting X-Forwarded-For / X-Forwarded-Proto
-	// headers set by the reverse proxy in front of Ferrum.
+	// headers set by the reverse proxy in front of PVECenter.
 	BehindProxy bool
 }
 
@@ -185,7 +185,7 @@ func New(db *store.DB, authSvc *auth.Service, secretBox *secrets.Box, opts Serve
 }
 
 // Connections is the server's connection resolver. Background jobs must use
-// this one rather than their own — see cmd/ferrum/main.go.
+// this one rather than their own — see cmd/pvecenter/main.go.
 func (s *Server) Connections() *connections.Resolver {
 	return s.connections
 }
@@ -220,7 +220,7 @@ func (s *Server) Router() http.Handler {
 	// and under this timeout its context would be canceled at 30s, hiding a
 	// later client disconnect (Stop). /events would be cut every 30s,
 	// dropping any event published during the reconnect gap. Both end on
-	// client disconnect or server shutdown (BaseContext, cmd/ferrum/main.go).
+	// client disconnect or server shutdown (BaseContext, cmd/pvecenter/main.go).
 	timeout := middleware.Timeout(30 * time.Second)
 	r.Use(func(next http.Handler) http.Handler {
 		withTimeout := timeout(next)
@@ -908,7 +908,7 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 				return
 			}
 		}
-		writeErrorCode(w, http.StatusForbidden, "session_required", "sign in to Ferrum in a browser to do this — API keys can't manage account credentials")
+		writeErrorCode(w, http.StatusForbidden, "session_required", "sign in to PVECenter in a browser to do this — API keys can't manage account credentials")
 	})
 }
 
@@ -1184,7 +1184,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // the details are logged server-side instead. An upstream 401 also keeps the
 // caller's status: the dashboard frontend signs the user out on any 401, and
 // an expired PBS/PVE ticket must read as a broken connection, not log them
-// out of Ferrum.
+// out of PVECenter.
 func (s *Server) writeError(w http.ResponseWriter, status int, err error) {
 	var pveErr *pve.StatusError
 	if errors.As(err, &pveErr) {

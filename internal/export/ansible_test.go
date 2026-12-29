@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func TestGenerateAnsibleInventory(t *testing.T) {

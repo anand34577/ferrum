@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
-import { useEventStream, type FerrumEvent, type EventStreamStatus } from "@/lib/useEventStream"
+import { useEventStream, type PVECenterEvent, type EventStreamStatus } from "@/lib/useEventStream"
 
 /**
  * The app's single live-event connection.
@@ -13,7 +13,7 @@ import { useEventStream, type FerrumEvent, type EventStreamStatus } from "@/lib/
 
 let status: EventStreamStatus = "connecting"
 const statusListeners = new Set<() => void>()
-const eventListeners = new Set<(evt: FerrumEvent) => void>()
+const eventListeners = new Set<(evt: PVECenterEvent) => void>()
 
 function setStatus(next: EventStreamStatus) {
   if (next === status) return
@@ -36,7 +36,7 @@ export function useSseStatus(): EventStreamStatus {
 /** Receives events of the given types (all types when omitted) from the
  * shared connection. The handler may change every render; it is kept in a
  * ref so subscribing never reconnects anything. */
-export function useSseEvents(types: string[] | undefined, onEvent: (evt: FerrumEvent) => void) {
+export function useSseEvents(types: string[] | undefined, onEvent: (evt: PVECenterEvent) => void) {
   const onEventRef = useRef(onEvent)
   const typesRef = useRef(types)
   useLayoutEffect(() => {
@@ -45,7 +45,7 @@ export function useSseEvents(types: string[] | undefined, onEvent: (evt: FerrumE
   })
 
   useEffect(() => {
-    const listener = (evt: FerrumEvent) => {
+    const listener = (evt: PVECenterEvent) => {
       const filter = typesRef.current
       if (filter && filter.length > 0 && !filter.includes(evt.type)) return
       onEventRef.current(evt)

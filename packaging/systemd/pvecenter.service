@@ -1,0 +1,31 @@
+[Unit]
+Description=PVECenter — Proxmox VE fleet control
+Documentation=https://github.com/z3pp70/pvecenter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pvecenter
+Group=pvecenter
+ExecStart=/usr/local/bin/pvecenter -config /etc/pvecenter/config.yaml
+WorkingDirectory=/var/lib/pvecenter
+Restart=on-failure
+RestartSec=5s
+
+# SIGTERM triggers the graceful shutdown path in cmd/pvecenter/main.go
+# (10s HTTP drain); give systemd a little more room than that before SIGKILL.
+TimeoutStopSec=20s
+
+# Hardening. PVECenter only needs to read its config and its own data
+# directory, and to make outbound HTTPS calls to Proxmox hosts.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pvecenter
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

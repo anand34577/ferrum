@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/store/storetest"
 )
 
 func newTestService(t *testing.T) *Service {

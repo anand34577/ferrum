@@ -43,7 +43,7 @@ function flattenModels(providers: UsableAIProvider[]): FlatModel[] {
   return providers.flatMap((p) => p.models.map((m) => ({ modelRowId: m.id, providerName: p.providerName, label: m.label, isDefault: m.isDefault })))
 }
 
-const READ_ONLY_KEY = "ferrum:ai-read-only"
+const READ_ONLY_KEY = "pvecenter:ai-read-only"
 
 export function AIAssistantPage() {
   const { user } = useAuth()
@@ -218,7 +218,7 @@ export function AIAssistantPage() {
   if (providersQuery.isError) {
     return (
       <div className="space-y-4">
-        <PageHeader title="AI Assistant" description="Specialized for Proxmox VE fleet management through Ferrum." icon={Sparkles} />
+        <PageHeader title="AI Assistant" description="Specialized for Proxmox VE fleet management through PVECenter." icon={Sparkles} />
         <ErrorState title="Couldn't load AI providers" onRetry={providersQuery.refetch} />
       </div>
     )
@@ -227,7 +227,7 @@ export function AIAssistantPage() {
   if (providersQuery.isLoading) {
     return (
       <div className="space-y-4" aria-busy>
-        <PageHeader title="AI Assistant" description="Specialized for Proxmox VE fleet management through Ferrum." icon={Sparkles} />
+        <PageHeader title="AI Assistant" description="Specialized for Proxmox VE fleet management through PVECenter." icon={Sparkles} />
         <Skeleton className="h-96 w-full" />
       </div>
     )
@@ -236,7 +236,7 @@ export function AIAssistantPage() {
   if (flatModels.length === 0) {
     return (
       <div className="space-y-4">
-        <PageHeader title="AI Assistant" description="Specialized for Proxmox VE fleet management through Ferrum." icon={Sparkles} />
+        <PageHeader title="AI Assistant" description="Specialized for Proxmox VE fleet management through PVECenter." icon={Sparkles} />
         <EmptyState
           icon={Bot}
           title="No AI model configured"

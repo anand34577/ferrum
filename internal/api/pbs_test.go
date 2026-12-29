@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/pbs"
-	"ferrum/internal/pve"
+	"pvecenter/internal/pbs"
+	"pvecenter/internal/pve"
 )
 
 type errString string
@@ -22,7 +22,7 @@ func (e errString) Error() string { return string(e) }
 // prune options"), an upstream 5xx stays sanitized to the generic message
 // (bodies can be proxy error pages or stack traces), and an upstream 401
 // never surfaces as a dashboard 401 — the frontend signs the session out on
-// any 401, and a rejected PBS ticket must not log the user out of Ferrum.
+// any 401, and a rejected PBS ticket must not log the user out of PVECenter.
 func TestWriteErrorUpstreamMapping(t *testing.T) {
 	var s Server
 	badPrune := &pbs.StatusError{

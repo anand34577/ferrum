@@ -29,7 +29,7 @@ export function SetupPage() {
 
   return (
     <AuthLayout
-      title="Welcome to Ferrum"
+      title="Welcome to PVECenter"
       subtitle="Create the first admin account to get started."
     >
       <form onSubmit={onSubmit} className="space-y-4">

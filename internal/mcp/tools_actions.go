@@ -3,7 +3,7 @@ package mcp
 import (
 	"context"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // This file registers every mutating tool that isn't a plain delete — guest

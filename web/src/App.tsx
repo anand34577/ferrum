@@ -114,7 +114,7 @@ function NotFoundPage() {
       <PageHeader title="Page not found" icon={Compass} />
       <EmptyState
         icon={Compass}
-        title={`Nothing in Ferrum lives at ${pathname}`}
+        title={`Nothing in PVECenter lives at ${pathname}`}
         description="The link may be old or mistyped."
         action={
           <Link to="/">

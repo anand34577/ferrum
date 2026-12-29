@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 // searchResult is one guest matched by a global cross-remote search —

@@ -197,9 +197,9 @@ describe("DataTable preferences", () => {
   })
 
   it("keeps tables with different keys independent, and ignores junk", () => {
-    localStorage.setItem("ferrum:table:t1", JSON.stringify({ sorting: [{ id: "age", desc: false }], pageSize: 25 }))
-    localStorage.setItem("ferrum:table:t2", "{not json")
-    localStorage.setItem("ferrum:table:t3", JSON.stringify({ sorting: [{ id: "removed-column", desc: true }], pageSize: -4 }))
+    localStorage.setItem("pvecenter:table:t1", JSON.stringify({ sorting: [{ id: "age", desc: false }], pageSize: 25 }))
+    localStorage.setItem("pvecenter:table:t2", "{not json")
+    localStorage.setItem("pvecenter:table:t3", JSON.stringify({ sorting: [{ id: "removed-column", desc: true }], pageSize: -4 }))
 
     const a = render(<DataTable columns={columns} data={data} storageKey="t1" />)
     expect(firstCell()).toBe("Row 29")

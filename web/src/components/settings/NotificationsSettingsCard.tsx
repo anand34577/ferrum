@@ -192,7 +192,7 @@ function NotificationsForm({ initial }: { initial: NotificationSettings }) {
           </div>
           <div className="space-y-1.5">
             <Label>From address</Label>
-            <Input value={form.smtpFrom} onChange={(e) => setForm({ ...form, smtpFrom: e.target.value })} placeholder="ferrum@example.com" />
+            <Input value={form.smtpFrom} onChange={(e) => setForm({ ...form, smtpFrom: e.target.value })} placeholder="pvecenter@example.com" />
           </div>
           <div className="space-y-1.5">
             <Label>To (comma-separated)</Label>

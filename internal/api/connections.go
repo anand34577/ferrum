@@ -14,9 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/pbs"
-	"ferrum/internal/pve"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pbs"
+	"pvecenter/internal/pve"
 )
 
 type connectionDTO struct {

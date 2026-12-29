@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
+	"pvecenter/internal/store/storetest"
 )
 
 // newTestResolver opens a real SQLite database in a temp dir (migrations run

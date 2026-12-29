@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // createAPIKeyRequest is the body for POST /auth/apikeys. ExpiresInDays of 0
@@ -67,11 +67,11 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if scope == auth.ScopeMCP && !agentSettings.mcpEnabled {
-			writeErrorCode(w, http.StatusForbidden, "mcp_disabled", "MCP is disabled for this Ferrum instance — ask an admin to enable it in Settings before creating an MCP token")
+			writeErrorCode(w, http.StatusForbidden, "mcp_disabled", "MCP is disabled for this PVECenter instance — ask an admin to enable it in Settings before creating an MCP token")
 			return
 		}
 		if scope == auth.ScopeAPI && !agentSettings.apiEnabled {
-			writeErrorCode(w, http.StatusForbidden, "api_disabled", "The REST API is disabled for this Ferrum instance — ask an admin to enable it in Settings before creating an API token")
+			writeErrorCode(w, http.StatusForbidden, "api_disabled", "The REST API is disabled for this PVECenter instance — ask an admin to enable it in Settings before creating an API token")
 			return
 		}
 	}

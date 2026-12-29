@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"ferrum/internal/digest"
+	"pvecenter/internal/digest"
 )
 
 type digestSettingsResponse struct {

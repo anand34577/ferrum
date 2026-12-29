@@ -141,10 +141,10 @@ export function CommandPalette() {
       setOpen(true)
     }
     document.addEventListener("keydown", onKeyDown)
-    document.addEventListener("ferrum:open-command-palette", onOpen)
+    document.addEventListener("pvecenter:open-command-palette", onOpen)
     return () => {
       document.removeEventListener("keydown", onKeyDown)
-      document.removeEventListener("ferrum:open-command-palette", onOpen)
+      document.removeEventListener("pvecenter:open-command-palette", onOpen)
     }
   }, [])
 
@@ -272,7 +272,7 @@ export function CommandPalette() {
             value="keyboard shortcuts"
             onSelect={() => {
               setOpen(false)
-              document.dispatchEvent(new CustomEvent("ferrum:open-shortcuts"))
+              document.dispatchEvent(new CustomEvent("pvecenter:open-shortcuts"))
             }}
             className="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-[var(--text)] data-[selected=true]:bg-[var(--bg-muted)]"
           >

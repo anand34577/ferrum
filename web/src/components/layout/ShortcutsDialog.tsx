@@ -31,10 +31,10 @@ export function ShortcutsDialog() {
       setOpen(true)
     }
     document.addEventListener("keydown", onKeyDown)
-    document.addEventListener("ferrum:open-shortcuts", onOpen)
+    document.addEventListener("pvecenter:open-shortcuts", onOpen)
     return () => {
       document.removeEventListener("keydown", onKeyDown)
-      document.removeEventListener("ferrum:open-shortcuts", onOpen)
+      document.removeEventListener("pvecenter:open-shortcuts", onOpen)
     }
   }, [])
 
@@ -43,7 +43,7 @@ export function ShortcutsDialog() {
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Available anywhere in Ferrum.</DialogDescription>
+          <DialogDescription>Available anywhere in PVECenter.</DialogDescription>
         </DialogHeader>
         <ul className="space-y-2.5">
           {shortcuts.map((s) => (

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func TestGenerateTerraform(t *testing.T) {

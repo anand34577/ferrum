@@ -36,7 +36,7 @@ const (
 
 	// loginMaxFailuresPerIP bounds wrong guesses from one address across all
 	// usernames. Well above the per-account limit, since an office (or a
-	// proxy Ferrum wasn't told about) can share one address.
+	// proxy PVECenter wasn't told about) can share one address.
 	loginMaxFailuresPerIP = 50
 
 	// aiChatMaxPerMinute bounds how many /ai/chat completions one user can
@@ -201,7 +201,7 @@ func clientIP(r *http.Request) string {
 // LEFTMOST X-Forwarded-For entry (or X-Real-IP / True-Client-IP) — all
 // client-controlled, so any caller could pick its own IP and rotate past the
 // login lockout. Only the rightmost entry is written by the reverse proxy
-// directly in front of Ferrum, so that is the one trusted here.
+// directly in front of PVECenter, so that is the one trusted here.
 func forwardedFor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {

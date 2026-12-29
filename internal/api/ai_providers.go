@@ -300,7 +300,7 @@ type execer interface {
 
 // clearOtherDefaultModels unsets is_default on every other model so at most
 // one stays the global default — enforced here rather than a DB constraint,
-// same spirit as the rest of Ferrum's settings handlers.
+// same spirit as the rest of PVECenter's settings handlers.
 func (s *Server) clearOtherDefaultModels(ctx context.Context, db execer, exceptID string) error {
 	_, err := db.ExecContext(ctx, `UPDATE ai_provider_models SET is_default = 0 WHERE id != ?`, exceptID)
 	return err

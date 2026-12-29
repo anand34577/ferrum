@@ -127,7 +127,7 @@ func seedIfEmpty(db *DB) (bool, error) {
 
 	defaultSettings := map[string]string{
 		"appearance.theme": "system",
-		"app.name":         "Ferrum",
+		"app.name":         "PVECenter",
 	}
 	for k, v := range defaultSettings {
 		if _, err := tx.Exec(

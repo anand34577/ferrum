@@ -4,7 +4,7 @@ import { api, type Connection, type ConnectionInventory, type FleetOverviewConn 
 
 /**
  * Fleet data layer — the multi-connection plumbing every overview surface
- * shares. Ferrum manages N Proxmox clusters/servers, so every widget and the
+ * shares. PVECenter manages N Proxmox clusters/servers, so every widget and the
  * Overview page scope their data to either "all" (fleet-wide, the default)
  * or one specific connection via the widget's `connection` setting.
  */

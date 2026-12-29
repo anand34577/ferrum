@@ -3,8 +3,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// FERRUM_API overrides the dev proxy target (e.g. when 8080 is reserved on Windows).
-const apiTarget = process.env.FERRUM_API ?? 'http://localhost:8080'
+// PVECENTER_API overrides the dev proxy target (e.g. when 8080 is reserved on Windows).
+const apiTarget = process.env.PVECENTER_API ?? 'http://localhost:8080'
 
 export default defineConfig(({ mode }) => ({
   // The demo (see src/main.tsx) is served from a subpath on GitHub Pages.

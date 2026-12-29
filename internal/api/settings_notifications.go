@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"ferrum/internal/notify"
+	"pvecenter/internal/notify"
 )
 
 // notificationRow is the single (id=1) notification_settings row. Gotify and

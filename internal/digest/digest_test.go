@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func TestRender(t *testing.T) {
@@ -46,7 +46,7 @@ func TestRender(t *testing.T) {
 					},
 				},
 			},
-			wantSubject: "Ferrum fleet digest — 2026-09-10",
+			wantSubject: "PVECenter fleet digest — 2026-09-10",
 			wantBody: []string{
 				"Connections:    2/2 reachable",
 				"Nodes:          5/5 online",
@@ -71,7 +71,7 @@ func TestRender(t *testing.T) {
 					{Name: "solo", Reachable: true, Nodes: 1, OnlineNodes: 1},
 				},
 			},
-			wantSubject: "Ferrum fleet digest — 2026-09-10",
+			wantSubject: "PVECenter fleet digest — 2026-09-10",
 			wantBody: []string{
 				"Backups (7d):   no vzdump tasks observed",
 				"Active alerts:  0 critical, 0 warning",
@@ -88,7 +88,7 @@ func TestRender(t *testing.T) {
 					{Name: "dead-pbs", Type: "pbs", Error: "connection refused", Reachable: false},
 				},
 			},
-			wantSubject: "Ferrum fleet digest — 2026-09-10",
+			wantSubject: "PVECenter fleet digest — 2026-09-10",
 			wantBody: []string{
 				// A reachable PBS server must not render as "0/0 nodes online"
 				// — it isn't a PVE cluster, so it gets its own line.

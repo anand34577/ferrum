@@ -29,18 +29,18 @@ ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH     go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/ferrum ./cmd/ferrum
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH     go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/pvecenter ./cmd/pvecenter
 
 # Static Go binary (CGO_ENABLED=0) � no libc needed.
 FROM gcr.io/distroless/static-debian12
-LABEL org.opencontainers.image.source="https://github.com/anand34577/ferrum" \
-      org.opencontainers.image.description="Ferrum — a fleet-control UI for Proxmox VE" \
+LABEL org.opencontainers.image.source="https://github.com/z3pp70/pvecenter" \
+      org.opencontainers.image.description="PVECenter — a fleet-control UI for Proxmox VE" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /app
-COPY --from=go-build /out/ferrum /app/ferrum
+COPY --from=go-build /out/pvecenter /app/pvecenter
 COPY config.example.yaml /app/config.example.yaml
 VOLUME ["/app/data"]
 EXPOSE 8080
 USER nonroot:nonroot
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["/app/ferrum", "-healthcheck"]
-ENTRYPOINT ["/app/ferrum"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["/app/pvecenter", "-healthcheck"]
+ENTRYPOINT ["/app/pvecenter"]

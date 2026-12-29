@@ -1,11 +1,11 @@
-# Ferrum
+# PVECenter
 
-<p align="center"><img src="docs/screenshots/hero.png" alt="Ferrum — one dashboard for every Proxmox host you run"></p>
+<p align="center"><img src="docs/screenshots/hero.png" alt="PVECenter — one dashboard for every Proxmox host you run"></p>
 
 Fleet control for Proxmox VE — a single dashboard for every cluster and standalone node you run, with live inventory, dashboards, backups, HA, firewall, alerting, and more.
 
-- **Repository:** https://github.com/anand34577/ferrum
-- **Website & docs:** https://anand34577.github.io/ferrum/ — includes a [live click-through demo](https://anand34577.github.io/ferrum/demo/)
+- **Repository:** https://github.com/z3pp70/pvecenter
+- **Website & docs:** https://z3pp70.github.io/pvecenter/ — includes a [live click-through demo](https://z3pp70.github.io/pvecenter/demo/)
 - **Backend:** Go (chi router), SQLite or PostgreSQL
 - **Frontend:** React + TypeScript, Vite, Tailwind CSS v4
 
@@ -16,7 +16,7 @@ Fleet control for Proxmox VE — a single dashboard for every cluster and standa
 - **Storage & backups** — pool usage and Ceph health across every connection, backup job status and replication, and PBS remote integration alongside native PVE storage.
 - **High availability, firewall & SDN** — HA groups/resources, cluster and per-node firewall rules, and SDN zones/VNets/subnets, all per connection.
 - **Alerting & automation** — threshold-based alerts (CPU/memory/disk/guest) with an optional "must last N minutes", built-in checks for unreachable hosts, offline nodes, failed backups and expiring certificates, config drift detection, guest lifecycle policies, capacity forecasting, a fleet health score, scheduled health-digest emails, and Terraform/Ansible inventory export.
-- **Integrations** — outbound webhooks for real-time events, a REST API and MCP server (scoped API keys, so any MCP-capable agent or script can drive Ferrum), and a built-in AI Assistant that can use any OpenAI-compatible provider.
+- **Integrations** — outbound webhooks for real-time events, a REST API and MCP server (scoped API keys, so any MCP-capable agent or script can drive PVECenter), and a built-in AI Assistant that can use any OpenAI-compatible provider.
 - **Access & auditing** — user management with viewer, operator and manager access per cluster, optional OIDC single sign-on, session/certificate monitoring, and a full audit log of every mutating action across the UI, REST API, and MCP.
 - **A dozen look-and-feel presets** — Enterprise, Proxmox-native, Terminal, Glass Flight Deck, Midnight, Paper, Glassmorphism, Neumorphism, Brutalist, Solarized, High Contrast, and Aurora — each with light/dark and a choice of accent colors.
 
@@ -98,8 +98,8 @@ cd web
 npm install
 npm run build
 cd ..
-go build ./cmd/ferrum
-./ferrum -config config.example.yaml
+go build ./cmd/pvecenter
+./pvecenter -config config.example.yaml
 ```
 
 For frontend development:
@@ -117,59 +117,59 @@ On first run, open the UI and create the initial admin account, then add a Proxm
 Prebuilt multi-arch (amd64/arm64) images are published to GHCR on every release:
 
 ```bash
-docker run -p 8080:8080 -v ferrum-data:/app/data ghcr.io/anand34577/ferrum:latest
+docker run -p 8080:8080 -v pvecenter-data:/app/data ghcr.io/z3pp70/pvecenter:latest
 ```
 
 Or build locally from source:
 
 ```bash
-docker build -t ferrum .
-docker run -p 8080:8080 -v ferrum-data:/app/data ferrum
+docker build -t pvecenter .
+docker run -p 8080:8080 -v pvecenter-data:/app/data pvecenter
 ```
 
 ## Deploying a release build
 
-Every [GitHub release](https://github.com/anand34577/ferrum/releases) ships prebuilt, statically-linked archives for Linux (amd64/arm64), Windows (amd64/arm64), and macOS (amd64/arm64) — no Go toolchain or CGO dependencies needed on the target machine. Each archive bundles the binary, `config.example.yaml`, and the install script for its OS.
+Every [GitHub release](https://github.com/z3pp70/pvecenter/releases) ships prebuilt, statically-linked archives for Linux (amd64/arm64), Windows (amd64/arm64), and macOS (amd64/arm64) — no Go toolchain or CGO dependencies needed on the target machine. Each archive bundles the binary, `config.example.yaml`, and the install script for its OS.
 
 ### Linux (systemd)
 
 One-liner, same idea as `get.docker.com` — downloads the latest release for your architecture, verifies its checksum, and installs it as a systemd service:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/anand34577/ferrum/main/scripts/get.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/z3pp70/pvecenter/main/scripts/get.sh | sudo sh
 ```
 
-Pin a specific version with `FERRUM_VERSION`:
+Pin a specific version with `PVECENTER_VERSION`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/anand34577/ferrum/main/scripts/get.sh | FERRUM_VERSION=v1.2.3 sudo sh
+curl -fsSL https://raw.githubusercontent.com/z3pp70/pvecenter/main/scripts/get.sh | PVECENTER_VERSION=v1.2.3 sudo sh
 ```
 
 Or do it by hand from a downloaded archive — `scripts/get.sh` just automates these same steps:
 
 ```bash
-tar -xzf ferrum_*_linux_amd64.tar.gz
-cd ferrum_*_linux_amd64
+tar -xzf pvecenter_*_linux_amd64.tar.gz
+cd pvecenter_*_linux_amd64
 sudo ./install.sh
 ```
 
-Either way, this creates a dedicated `ferrum` system user, installs the binary to `/usr/local/bin/ferrum`, seeds `/etc/ferrum/config.yaml`, and enables + starts the `ferrum.service` systemd unit (`packaging/systemd/ferrum.service`) — data lives in `/var/lib/ferrum`, logs go to `journalctl -u ferrum -f`.
+Either way, this creates a dedicated `pvecenter` system user, installs the binary to `/usr/local/bin/pvecenter`, seeds `/etc/pvecenter/config.yaml`, and enables + starts the `pvecenter.service` systemd unit (`packaging/systemd/pvecenter.service`) — data lives in `/var/lib/pvecenter`, logs go to `journalctl -u pvecenter -f`.
 
 To uninstall, grab [`scripts/linux/uninstall.sh`](scripts/linux/uninstall.sh) and run it as root — add `-- --purge` to also remove config/data:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/anand34577/ferrum/main/scripts/linux/uninstall.sh | sudo bash -s --
+curl -fsSL https://raw.githubusercontent.com/z3pp70/pvecenter/main/scripts/linux/uninstall.sh | sudo bash -s --
 ```
 
 ### Windows (Windows Service)
 
 ```powershell
-Expand-Archive ferrum_*_windows_amd64.zip
-cd ferrum_*_windows_amd64
+Expand-Archive pvecenter_*_windows_amd64.zip
+cd pvecenter_*_windows_amd64
 .\install-service.ps1   # run as Administrator
 ```
 
-This installs the binary to `%ProgramFiles%\Ferrum`, seeds `%ProgramData%\Ferrum\config.yaml`, and registers a "Ferrum" Windows service — `ferrum.exe` detects it's running under the Service Control Manager and manages its own start/stop lifecycle, no wrapper (NSSM etc.) needed. Since Windows services don't capture stdout/stderr the way systemd does, logs are written to `%ProgramData%\Ferrum\ferrum.log`. Uninstall with `.\uninstall-service.ps1` (add `-Purge` to also remove config/data).
+This installs the binary to `%ProgramFiles%\PVECenter`, seeds `%ProgramData%\PVECenter\config.yaml`, and registers a "PVECenter" Windows service — `pvecenter.exe` detects it's running under the Service Control Manager and manages its own start/stop lifecycle, no wrapper (NSSM etc.) needed. Since Windows services don't capture stdout/stderr the way systemd does, logs are written to `%ProgramData%\PVECenter\pvecenter.log`. Uninstall with `.\uninstall-service.ps1` (add `-Purge` to also remove config/data).
 
 ### Building from source
 
@@ -183,13 +183,13 @@ scripts/build.sh all                   # every platform the release workflow bui
 .\scripts\build.ps1                    # Windows-native equivalent, current platform only
 ```
 
-Both build the frontend, cross-compile with version info baked in (`ferrum -version`), and package each target as a `.tar.gz`/`.zip` with its install script — the same thing [`.github/workflows/release.yml`](.github/workflows/release.yml) runs when a `vX.Y.Z` tag is pushed, publishing the resulting archives (and a `checksums.txt`) as GitHub Release assets.
+Both build the frontend, cross-compile with version info baked in (`pvecenter -version`), and package each target as a `.tar.gz`/`.zip` with its install script — the same thing [`.github/workflows/release.yml`](.github/workflows/release.yml) runs when a `vX.Y.Z` tag is pushed, publishing the resulting archives (and a `checksums.txt`) as GitHub Release assets.
 
 ## Configuration
 
-Copy `config.example.yaml` to `config.yaml` and adjust as needed, or set the equivalent `FERRUM_*` environment variables (see the comments in that file for the full list, including SQLite/PostgreSQL, TLS cookie behavior, reverse-proxy support, and optional OIDC single sign-on).
+Copy `config.example.yaml` to `config.yaml` and adjust as needed, or set the equivalent `PVECENTER_*` environment variables (see the comments in that file for the full list, including SQLite/PostgreSQL, TLS cookie behavior, reverse-proxy support, and optional OIDC single sign-on).
 
-Everything else — notifications, SSO details, security policy, system settings, AI providers, and the REST API/MCP enable switches below — is configured from the admin **Settings** UI once Ferrum is running, not from environment variables.
+Everything else — notifications, SSO details, security policy, system settings, AI providers, and the REST API/MCP enable switches below — is configured from the admin **Settings** UI once PVECenter is running, not from environment variables.
 
 ### AI Assistant providers
 
@@ -201,7 +201,7 @@ Any user can generate long-lived API keys under **Profile > API Keys** — scope
 
 **API keys.** Managing credentials (API keys, two-factor authentication, passwords) needs a signed-in browser session; a key can't create or change keys. Administrators can see and revoke every key under **Users**. Resetting someone's password ends their sessions and revokes their keys. If administrators are required to use two-factor authentication, that also applies to their API and MCP keys.
 
-**AI Assistant.** Looking things up happens right away. Anything that changes your infrastructure waits until you have seen exactly what would run and allowed it. The read-only switch keeps changing tools away from the model altogether. External MCP clients do their own asking: Ferrum marks which tools only read (`readOnlyHint`).
+**AI Assistant.** Looking things up happens right away. Anything that changes your infrastructure waits until you have seen exactly what would run and allowed it. The read-only switch keeps changing tools away from the model altogether. External MCP clients do their own asking: PVECenter marks which tools only read (`readOnlyHint`).
 
 **Access per cluster.** Administrators can do everything, including managing users and settings. Everyone else gets a level that applies to every cluster and backup server, and can be set differently for each one under **Users**:
 

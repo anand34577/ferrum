@@ -20,7 +20,7 @@ export const SUGGESTIONS = [
   "Are there any active alerts I should know about?",
 ]
 
-export const HELP_TEXT = `I'm specialized for **Proxmox VE / Ferrum fleet management** — nodes, guests, storage, alerts, backups, HA, and cluster configuration. I can look up your real infrastructure data using tools, and (for admins) make changes — always asking you first.
+export const HELP_TEXT = `I'm specialized for **Proxmox VE / PVECenter fleet management** — nodes, guests, storage, alerts, backups, HA, and cluster configuration. I can look up your real infrastructure data using tools, and (for admins) make changes — always asking you first.
 
 **Available commands:**
 ${SLASH_COMMANDS.filter((c) => c.prompt).map((c) => `- \`${c.cmd}\` — ${c.label}`).join("\n")}

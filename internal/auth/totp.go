@@ -64,7 +64,7 @@ func (s *Service) EnrollTOTP(ctx context.Context, userID, username string) (*TOT
 	}
 
 	key, err := totp.Generate(totp.GenerateOpts{
-		Issuer:      "Ferrum",
+		Issuer:      "PVECenter",
 		AccountName: username,
 	})
 	if err != nil {

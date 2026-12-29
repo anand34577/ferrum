@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func TestSplitTagsHandlesBothSeparatorsAndDedupes(t *testing.T) {

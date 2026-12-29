@@ -213,7 +213,7 @@ export function WebhooksPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="wh-url">Endpoint URL</Label>
-              <Input id="wh-url" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://example.com/webhooks/ferrum" />
+              <Input id="wh-url" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://example.com/webhooks/pvecenter" />
             </div>
             <div className="space-y-1.5">
               <Label>Event types</Label>
@@ -254,7 +254,7 @@ export function WebhooksPage() {
           <DialogHeader>
             <DialogTitle>"{revealedSecret?.name}" created</DialogTitle>
             <DialogDescription>
-              This signing secret won't be shown again. Use it to verify the <code className="font-mono text-xs">X-Ferrum-Signature</code> header (hex
+              This signing secret won't be shown again. Use it to verify the <code className="font-mono text-xs">X-PVECenter-Signature</code> header (hex
               HMAC-SHA256 of the raw request body).
             </DialogDescription>
           </DialogHeader>

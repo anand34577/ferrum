@@ -28,7 +28,7 @@ function CopyBlock({ text }: { text: string }) {
 }
 
 /**
- * Ready-to-paste config for adding Ferrum as a remote MCP server in Claude
+ * Ready-to-paste config for adding PVECenter as a remote MCP server in Claude
  * Code / Claude Desktop (or any other MCP-capable agent). Requires an
  * MCP-scoped API key (created above, with "Purpose: MCP") — a general API
  * key will NOT work here — and an admin must have enabled MCP instance-wide
@@ -43,9 +43,9 @@ export function McpIntegrationCard() {
   const mcpEnabled = mcpStatusQuery.data?.mcpEnabled ?? false
 
   const mcpUrl = `${window.location.origin}/mcp`
-  const claudeCodeCmd = `claude mcp add --transport http ferrum ${mcpUrl} --header "Authorization: Bearer <your-mcp-key>"`
+  const claudeCodeCmd = `claude mcp add --transport http pvecenter ${mcpUrl} --header "Authorization: Bearer <your-mcp-key>"`
   const desktopConfig = JSON.stringify(
-    { mcpServers: { ferrum: { url: mcpUrl, headers: { Authorization: "Bearer <your-mcp-key>" } } } },
+    { mcpServers: { pvecenter: { url: mcpUrl, headers: { Authorization: "Bearer <your-mcp-key>" } } } },
     null,
     2,
   )
@@ -70,7 +70,7 @@ export function McpIntegrationCard() {
           <div className="flex items-start gap-2.5 rounded-md border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2.5 text-sm text-[var(--text-muted)]">
             <ShieldOff className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              MCP is disabled for this Ferrum instance. An admin must turn it on under <strong>Settings &gt; API &amp; MCP</strong> before
+              MCP is disabled for this PVECenter instance. An admin must turn it on under <strong>Settings &gt; API &amp; MCP</strong> before
               any MCP client — including this one — can connect.
             </span>
           </div>

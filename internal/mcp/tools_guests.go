@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/pve"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/pve"
 )
 
 // Changing tools: guest lifecycle. Registered in tools_actions.go.

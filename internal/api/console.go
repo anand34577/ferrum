@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 // consoleSession is a short-lived hand-off between the "open console" REST
@@ -209,7 +209,7 @@ func acquireSessionSlot(w http.ResponseWriter) (release func(), ok bool) {
 	}
 }
 
-// upgradeWebSocket accepts a console WebSocket from Ferrum's own pages.
+// upgradeWebSocket accepts a console WebSocket from PVECenter's own pages.
 func (s *Server) upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
 	upgrader := websocket.Upgrader{ReadBufferSize: 8192, WriteBufferSize: 8192, CheckOrigin: s.sameOriginWebSocket}
 	return upgrader.Upgrade(w, r, nil)

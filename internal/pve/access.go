@@ -3,7 +3,7 @@ package pve
 import "context"
 
 // AccessUser is one Proxmox account (/access/users) — distinct from this
-// app's own local accounts, which only govern access to Ferrum itself.
+// app's own local accounts, which only govern access to PVECenter itself.
 type AccessUser struct {
 	UserID  string `json:"userid"` // "user@realm"
 	Enable  int    `json:"enable,omitempty"`

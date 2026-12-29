@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func TestMatchResourcesRanksExactVMIDThenNamePrefixThenSubstring(t *testing.T) {

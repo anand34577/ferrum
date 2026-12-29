@@ -8,7 +8,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	plaintext := "root@pam!ferrum-token-secret-value"
+	plaintext := "root@pam!pvecenter-token-secret-value"
 	ciphertext, err := box.Encrypt(plaintext)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)

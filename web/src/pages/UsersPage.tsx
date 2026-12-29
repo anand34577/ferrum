@@ -21,7 +21,7 @@ import { AllApiKeysCard } from "@/components/users/AllApiKeysCard"
 import { ACCESS_LABELS, api, ApiError, type UserAccess } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 
-interface FerrumUser {
+interface PVECenterUser {
   id: string
   username: string
   email: string
@@ -53,7 +53,7 @@ export function UsersPage() {
   // next open re-initializes both, so dirty can't go stale).
   const createDirty = useFormDirty(form, CREATE_FORM_INITIAL)
 
-  const usersQuery = useQuery({ queryKey: ["users"], queryFn: () => api.get<FerrumUser[]>("/users/"), refetchInterval: 30_000 })
+  const usersQuery = useQuery({ queryKey: ["users"], queryFn: () => api.get<PVECenterUser[]>("/users/"), refetchInterval: 30_000 })
 
   const createMutation = useMutation({
     mutationFn: () => api.post("/users/", form),
@@ -76,7 +76,7 @@ export function UsersPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Failed to remove user"),
   })
 
-  async function removeUser(u: FerrumUser) {
+  async function removeUser(u: PVECenterUser) {
     const ok = await confirm({
       title: `Remove ${u.username}?`,
       description: "Their sessions are revoked immediately and the account cannot sign in. This cannot be undone.",
@@ -94,7 +94,7 @@ export function UsersPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Failed to reset two-factor authentication"),
   })
 
-  async function resetTotp(u: FerrumUser) {
+  async function resetTotp(u: PVECenterUser) {
     const ok = await confirm({
       title: `Turn off two-factor authentication for ${u.username}?`,
       description: "For someone who lost their phone and recovery codes. They are signed out and can sign in with just their password until they set it up again. Make sure the request really comes from them.",
@@ -104,7 +104,7 @@ export function UsersPage() {
   }
 
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [editTarget, setEditTarget] = useState<FerrumUser | null>(null)
+  const [editTarget, setEditTarget] = useState<PVECenterUser | null>(null)
   const [editForm, setEditForm] = useState({ email: "", password: "", isAdmin: false, access: VIEW_ALL })
   // The edit form's own starting state (password always starts blank — the
   // API omits stored credentials), re-derived whenever openEdit sets a new
@@ -128,7 +128,7 @@ export function UsersPage() {
     // Failure surfaces inline via <FormError>, not a toast.
   })
 
-  function openEdit(u: FerrumUser) {
+  function openEdit(u: PVECenterUser) {
     setEditTarget(u)
     setEditForm({ email: u.email, password: "", isAdmin: u.isAdmin, access: u.access ?? VIEW_ALL })
   }
@@ -167,7 +167,7 @@ export function UsersPage() {
     if (ok) bulkDeleteMutation.mutate(ids)
   }
 
-  const columns = useMemo<ColumnDef<FerrumUser>[]>(
+  const columns = useMemo<ColumnDef<PVECenterUser>[]>(
     () => [
       {
         accessorKey: "username",
@@ -241,7 +241,7 @@ export function UsersPage() {
     <div className="space-y-4">
       <PageHeader
         title="Users"
-        description="Local accounts with access to this Ferrum instance."
+        description="Local accounts with access to this PVECenter instance."
         icon={Users}
         onRefresh={() => void queryClient.invalidateQueries({ queryKey: ["users"] })}
         refreshing={usersQuery.isRefetching}

@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
+	"pvecenter/internal/store/storetest"
 )
 
 // --- harness ---

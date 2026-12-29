@@ -39,7 +39,7 @@ export function AuditPage() {
     <div className="space-y-4">
       <PageHeader
         title="Audit Log"
-        description="Every action taken through this Ferrum instance."
+        description="Every action taken through this PVECenter instance."
         icon={ClipboardList}
         onRefresh={() => {
           void queryClient.invalidateQueries({ queryKey: ["audit"] })
@@ -71,7 +71,7 @@ function AuditStatusNote() {
     <>
       {data.writeFailures > 0 && (
         <FormError
-          message={`${data.writeFailures} ${data.writeFailures === 1 ? "entry" : "entries"} could not be saved since Ferrum started, so this log is incomplete. The server's own log has them, along with the reason.`}
+          message={`${data.writeFailures} ${data.writeFailures === 1 ? "entry" : "entries"} could not be saved since PVECenter started, so this log is incomplete. The server's own log has them, along with the reason.`}
         />
       )}
       <p className="text-xs text-[var(--text-muted)]">
@@ -152,7 +152,7 @@ function GeneralAuditLog() {
           loading={isLoading}
           searchPlaceholder="Search audit log..."
           emptyMessage={range.from ? "Nothing was recorded in this date range." : "No activity recorded yet."}
-          exportName={`ferrum-audit-${new Date().toISOString().slice(0, 10)}`}
+          exportName={`pvecenter-audit-${new Date().toISOString().slice(0, 10)}`}
           toolbar={
             <>
               <DateRangePicker value={range} onChange={setRange} maxDate={new Date()} className="w-full sm:w-56" />
@@ -236,7 +236,7 @@ function AIActivityLog() {
           data={data ?? []}
           loading={isLoading}
           searchPlaceholder="Search tool calls..."
-          exportName={`ferrum-ai-activity-${new Date().toISOString().slice(0, 10)}`}
+          exportName={`pvecenter-ai-activity-${new Date().toISOString().slice(0, 10)}`}
           emptyMessage="No AI or MCP tool calls recorded yet."
         />
         {!isLoading && (data?.length ?? 0) === 0 && (

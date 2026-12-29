@@ -47,9 +47,9 @@ const STATUS_COLOR: Record<string, string> = {
 // 20s inventory poll. The rest collapse into one lightweight summary card.
 const GUEST_NODE_CAP = 40
 const DEFAULT_ROOT_NAME = "Proxmox Servers"
-const ROOT_NAME_KEY = "ferrum-topology-root-name"
-const POSITIONS_KEY = "ferrum-topology-positions"
-const SNAP_KEY = "ferrum-topology-snap"
+const ROOT_NAME_KEY = "pvecenter-topology-root-name"
+const POSITIONS_KEY = "pvecenter-topology-positions"
+const SNAP_KEY = "pvecenter-topology-snap"
 const SNAP_GRID: [number, number] = [16, 16] // matches the dot-grid background's `gap`, so a snapped card lands on a visible dot
 
 type PositionMap = Record<string, { x: number; y: number }>
@@ -344,7 +344,7 @@ function ExportSvgButton() {
       const dataUrl = injectSvgBackground(rawDataUrl, width, height, bg)
       const a = document.createElement("a")
       a.href = dataUrl
-      a.download = `ferrum-topology-${new Date().toISOString().slice(0, 10)}.svg`
+      a.download = `pvecenter-topology-${new Date().toISOString().slice(0, 10)}.svg`
       a.click()
     } catch {
       toast.error("Couldn't export the topology as SVG")

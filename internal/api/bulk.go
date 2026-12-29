@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"sync"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // bulkTarget identifies one guest, on one connection, to act on. Targets in

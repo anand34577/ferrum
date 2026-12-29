@@ -60,7 +60,7 @@ interface StoredPrefs {
 function loadPrefs(storageKey: string | undefined): StoredPrefs {
   if (!storageKey) return {}
   try {
-    const parsed = JSON.parse(localStorage.getItem(`ferrum:table:${storageKey}`) ?? "{}") as StoredPrefs
+    const parsed = JSON.parse(localStorage.getItem(`pvecenter:table:${storageKey}`) ?? "{}") as StoredPrefs
     return {
       sorting: Array.isArray(parsed.sorting) ? parsed.sorting.filter((s) => typeof s?.id === "string") : undefined,
       pageSize: typeof parsed.pageSize === "number" && parsed.pageSize > 0 && parsed.pageSize <= 500 ? parsed.pageSize : undefined,
@@ -137,7 +137,7 @@ export function DataTable<T>({
   useEffect(() => {
     if (!storageKey) return
     try {
-      localStorage.setItem(`ferrum:table:${storageKey}`, JSON.stringify({ sorting, pageSize: currentPageSize } satisfies StoredPrefs))
+      localStorage.setItem(`pvecenter:table:${storageKey}`, JSON.stringify({ sorting, pageSize: currentPageSize } satisfies StoredPrefs))
     } catch {
       // not persisted in this browser
     }

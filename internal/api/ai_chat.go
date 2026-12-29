@@ -16,18 +16,18 @@ import (
 	"strings"
 	"time"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/mcp"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/mcp"
 )
 
-// systemPrompt scopes the assistant to Ferrum/Proxmox operations — it is
+// systemPrompt scopes the assistant to PVECenter/Proxmox operations — it is
 // prepended to every conversation server-side, never sent by the client, so
 // there's no way for a chat message to override it into a general-purpose
 // assistant. Real fleet data is fetched through the tool-calling loop below,
 // never guessed.
-const systemPrompt = `You are the Ferrum AI Assistant, built into the Ferrum fleet-control application for managing Proxmox VE infrastructure.
+const systemPrompt = `You are the PVECenter AI Assistant, built into the PVECenter fleet-control application for managing Proxmox VE infrastructure.
 
-Scope: you help ONLY with this application and the user's Proxmox/Ferrum-managed infrastructure — nodes, VMs, containers, storage, backups, replication, high availability, firewall rules, cluster/SDN configuration, alerts, resource pools, and how to use Ferrum's own features. You are a specialized operations assistant, not a general-purpose chatbot.
+Scope: you help ONLY with this application and the user's Proxmox/PVECenter-managed infrastructure — nodes, VMs, containers, storage, backups, replication, high availability, firewall rules, cluster/SDN configuration, alerts, resource pools, and how to use PVECenter's own features. You are a specialized operations assistant, not a general-purpose chatbot.
 
 If a request is unrelated to this domain — general programming help or code samples in a general-purpose language, trivia, personal advice, creative writing, math homework, etc. — do NOT answer it, not even briefly or as a courtesy before redirecting. Refuse immediately, in one short sentence, and say what you can help with instead. Never produce unrelated code, explanations, or examples "just this once."
 
@@ -58,7 +58,7 @@ Style: be concise and technical. Use markdown — lists and fenced code blocks �
 var (
 	offTopicLanguagePattern = regexp.MustCompile(`(?i)\b(java|python|javascript|typescript|c\+\+|c#|golang|rust language|ruby|php|kotlin|swift)\b`)
 	offTopicSignalPattern   = regexp.MustCompile(`(?i)\b(sample program|sample code|code example|example code|write (me |a )*program)\b|\bprogram\b`)
-	infraKeywordPattern     = regexp.MustCompile(`(?i)\b(proxmox|ferrum|vms?|lxc|qemu|container|node|cluster|storage|backup|snapshot|firewall|\bha\b|resource pool|connection|guest|alert|sdn|webhook|replication|api key)\b`)
+	infraKeywordPattern     = regexp.MustCompile(`(?i)\b(proxmox|pvecenter|vms?|lxc|qemu|container|node|cluster|storage|backup|snapshot|firewall|\bha\b|resource pool|connection|guest|alert|sdn|webhook|replication|api key)\b`)
 )
 
 // looksLikeOffTopicCodeRequest is true only for the narrow, high-confidence
@@ -79,7 +79,7 @@ func lastUserMessageText(msgs []chatMessage) string {
 	return ""
 }
 
-const offTopicRefusalMessage = "I'm scoped to Proxmox VE / Ferrum fleet management, so I can't help with general programming questions or code samples unrelated to your infrastructure. Ask me about nodes, guests, storage, backups, alerts, or anything else in your fleet instead."
+const offTopicRefusalMessage = "I'm scoped to Proxmox VE / PVECenter fleet management, so I can't help with general programming questions or code samples unrelated to your infrastructure. Ask me about nodes, guests, storage, backups, alerts, or anything else in your fleet instead."
 
 type chatMessage struct {
 	Role    string `json:"role"` // "user" | "assistant" — only the server writes "system" messages
@@ -103,7 +103,7 @@ type aiChatRequest struct {
 	// Hosted APIs that reject the unknown field are handled by the
 	// drop-and-retry in aiChat.
 	//
-	// ponytail: two knobs covers every runtime Ferrum talks to today.
+	// ponytail: two knobs covers every runtime PVECenter talks to today.
 	// Anthropic's thinking.budget_tokens would be a third — add it if a
 	// native Anthropic provider ever lands.
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
@@ -124,15 +124,15 @@ func thinkingEnabled(reasoningEffort string) bool {
 
 var validReasoningEfforts = map[string]bool{"minimal": true, "low": true, "medium": true, "high": true}
 
-// toolCallEnvelope is a Ferrum-specific SSE event (not part of the
+// toolCallEnvelope is a PVECenter-specific SSE event (not part of the
 // OpenAI chunk format) that reports tool-calling activity as it happens, so
 // the UI can render "Checking guest status…" style progress instead of a
 // long silent wait during multi-step tool use.
 type toolCallEnvelope struct {
-	ToolCall *toolActivity `json:"ferrum_tool_call,omitempty"`
+	ToolCall *toolActivity `json:"pvecenter_tool_call,omitempty"`
 }
 type toolResultEnvelope struct {
-	ToolResult *toolActivity `json:"ferrum_tool_result,omitempty"`
+	ToolResult *toolActivity `json:"pvecenter_tool_result,omitempty"`
 }
 type toolActivity struct {
 	// ID is the provider's own tool_call_id — present so the client can
@@ -152,7 +152,7 @@ type toolActivity struct {
 // parseChatCompletionStream) — purely a display-time aside for the UI's
 // collapsible "Thinking" block.
 type reasoningEnvelope struct {
-	Reasoning string `json:"ferrum_reasoning"`
+	Reasoning string `json:"pvecenter_reasoning"`
 }
 
 // usageInfo is token accounting for one /ai/chat request — real numbers
@@ -168,7 +168,7 @@ type usageInfo struct {
 	Estimated        bool    `json:"estimated,omitempty"`
 }
 type usageEnvelope struct {
-	Usage *usageInfo `json:"ferrum_usage,omitempty"`
+	Usage *usageInfo `json:"pvecenter_usage,omitempty"`
 }
 
 // estimatedTokens is the ~4-chars-per-token rule of thumb used only when a
@@ -307,7 +307,7 @@ func formatJSONValue(v any) string {
 	}
 }
 
-// aiChat runs the Ferrum-scoped assistant: a bounded tool-calling loop
+// aiChat runs the PVECenter-scoped assistant: a bounded tool-calling loop
 // against the selected (or default) provider, streamed to the browser as
 // SSE — both the tool-call/tool-result progress events and, once the model
 // settles on a final answer, the answer itself (typed out in small chunks
@@ -985,7 +985,7 @@ func streamReasoningText(w http.ResponseWriter, flusher http.Flusher, text strin
 // streamText "types out" text to the client in small chunks using the same
 // OpenAI streaming-chunk shape the frontend already parses — used only for
 // text that was never actually streamed by a provider: a provider that fell back to a plain
-// JSON response, or a message Ferrum synthesized itself (the tool-limit or
+// JSON response, or a message PVECenter synthesized itself (the tool-limit or
 // leaked-tool-call fallback text above).
 func streamText(w http.ResponseWriter, flusher http.Flusher, text string) {
 	const chunkRunes = 4
@@ -1000,7 +1000,7 @@ func streamText(w http.ResponseWriter, flusher http.Flusher, text string) {
 }
 
 // clearWriteDeadline lifts the server's global WriteTimeout (see
-// cmd/ferrum/main.go) for one response. That timeout is right for normal
+// cmd/pvecenter/main.go) for one response. That timeout is right for normal
 // request/response endpoints but fatal for SSE: once it fires, net/http kills
 // the TCP connection mid-chunk with no [DONE] and no error event, which the
 // browser's fetch reader reports as a bare "network error" — the exact
@@ -1032,7 +1032,7 @@ func writeSSEJSON(w http.ResponseWriter, flusher http.Flusher, v any) {
 // in and appends this as a toast, same as hitting Stop mid-answer (see
 // runCompletion's catch/finally in AIAssistantPage.tsx).
 func writeSSEError(w http.ResponseWriter, flusher http.Flusher, message string) {
-	writeSSEJSON(w, flusher, map[string]any{"ferrum_error": message})
+	writeSSEJSON(w, flusher, map[string]any{"pvecenter_error": message})
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	flusher.Flush()
 }

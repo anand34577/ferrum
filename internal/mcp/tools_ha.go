@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // Changing tools: high availability. Registered in tools_actions.go.

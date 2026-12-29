@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 // Guest is one VM/LXC to render, combining the fleet inventory row with its

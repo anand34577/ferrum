@@ -1,4 +1,4 @@
-// Package config loads Ferrum's runtime configuration from a YAML file with
+// Package config loads PVECenter's runtime configuration from a YAML file with
 // environment-variable overrides, and applies sane single-binary defaults.
 package config
 
@@ -24,19 +24,19 @@ type DBConfig struct {
 type ServerConfig struct {
 	Addr string `yaml:"addr"`
 	// SecureCookies marks the session cookie Secure so browsers only send it
-	// over HTTPS. Required whenever Ferrum is served over TLS (directly or
+	// over HTTPS. Required whenever PVECenter is served over TLS (directly or
 	// behind a reverse proxy); with BehindProxy the flag is also set
 	// automatically per-request when X-Forwarded-Proto is https.
 	SecureCookies bool `yaml:"secureCookies"`
-	// BehindProxy tells Ferrum the app is served behind a reverse proxy:
+	// BehindProxy tells PVECenter the app is served behind a reverse proxy:
 	// client IPs are taken from X-Forwarded-For and the session cookie is
 	// marked Secure when the proxy reports an https request.
 	BehindProxy bool `yaml:"behindProxy"`
-	// TLSCertFile/TLSKeyFile let Ferrum terminate TLS itself for standalone
+	// TLSCertFile/TLSKeyFile let PVECenter terminate TLS itself for standalone
 	// deployments with no reverse proxy in front of it. Both empty (the
 	// default) means plain HTTP — the overwhelmingly common case, since
 	// most deployments put a reverse proxy (which already handles TLS) in
-	// front of Ferrum; set both to serve HTTPS directly instead.
+	// front of PVECenter; set both to serve HTTPS directly instead.
 	TLSCertFile string `yaml:"tlsCertFile"`
 	TLSKeyFile  string `yaml:"tlsKeyFile"`
 }
@@ -51,7 +51,7 @@ type OIDCConfig struct {
 	IssuerURL    string `yaml:"issuerUrl"`   // e.g. https://keycloak.example.com/realms/myrealm
 	ClientID     string `yaml:"clientId"`
 	ClientSecret string `yaml:"clientSecret"`
-	RedirectURL  string `yaml:"redirectUrl"` // e.g. https://ferrum.example.com/api/v1/auth/oidc/callback
+	RedirectURL  string `yaml:"redirectUrl"` // e.g. https://pvecenter.example.com/api/v1/auth/oidc/callback
 }
 
 type Config struct {
@@ -66,12 +66,12 @@ func defaults() Config {
 		Server: ServerConfig{Addr: ":8080"},
 		DB: DBConfig{
 			Driver: "sqlite",
-			Path:   "./data/ferrum.db",
+			Path:   "./data/pvecenter.db",
 		},
 	}
 }
 
-// Load reads config from path (if it exists) and layers FERRUM_* env vars on top.
+// Load reads config from path (if it exists) and layers PVECENTER_* env vars on top.
 func Load(path string) (Config, error) {
 	cfg := defaults()
 
@@ -124,52 +124,52 @@ func Load(path string) (Config, error) {
 }
 
 func applyEnv(cfg *Config) {
-	if v := os.Getenv("FERRUM_ADDR"); v != "" {
+	if v := os.Getenv("PVECENTER_ADDR"); v != "" {
 		cfg.Server.Addr = v
 	}
-	if v := os.Getenv("FERRUM_SECURE_COOKIES"); v != "" {
+	if v := os.Getenv("PVECENTER_SECURE_COOKIES"); v != "" {
 		cfg.Server.SecureCookies = v == "true" || v == "1"
 	}
-	if v := os.Getenv("FERRUM_BEHIND_PROXY"); v != "" {
+	if v := os.Getenv("PVECENTER_BEHIND_PROXY"); v != "" {
 		cfg.Server.BehindProxy = v == "true" || v == "1"
 	}
-	if v := os.Getenv("FERRUM_TLS_CERT_FILE"); v != "" {
+	if v := os.Getenv("PVECENTER_TLS_CERT_FILE"); v != "" {
 		cfg.Server.TLSCertFile = v
 	}
-	if v := os.Getenv("FERRUM_TLS_KEY_FILE"); v != "" {
+	if v := os.Getenv("PVECENTER_TLS_KEY_FILE"); v != "" {
 		cfg.Server.TLSKeyFile = v
 	}
-	if v := os.Getenv("FERRUM_DB_DRIVER"); v != "" {
+	if v := os.Getenv("PVECENTER_DB_DRIVER"); v != "" {
 		cfg.DB.Driver = v
 	}
-	if v := os.Getenv("FERRUM_DB_PATH"); v != "" {
+	if v := os.Getenv("PVECENTER_DB_PATH"); v != "" {
 		cfg.DB.Path = v
 	}
-	if v := os.Getenv("FERRUM_DB_DSN"); v != "" {
+	if v := os.Getenv("PVECENTER_DB_DSN"); v != "" {
 		cfg.DB.DSN = v
 	}
-	if v := os.Getenv("FERRUM_SECRET"); v != "" {
+	if v := os.Getenv("PVECENTER_SECRET"); v != "" {
 		cfg.Secret = v
 	}
-	if v := os.Getenv("FERRUM_OIDC_ENABLED"); v != "" {
+	if v := os.Getenv("PVECENTER_OIDC_ENABLED"); v != "" {
 		if v != "true" && v != "1" && v != "false" && v != "0" {
-			slog.Warn("FERRUM_OIDC_ENABLED should be true/false (or 1/0); treating as false", "value", v)
+			slog.Warn("PVECENTER_OIDC_ENABLED should be true/false (or 1/0); treating as false", "value", v)
 		}
 		cfg.OIDC.Enabled = v == "true" || v == "1"
 	}
-	if v := os.Getenv("FERRUM_OIDC_DISPLAY_NAME"); v != "" {
+	if v := os.Getenv("PVECENTER_OIDC_DISPLAY_NAME"); v != "" {
 		cfg.OIDC.DisplayName = v
 	}
-	if v := os.Getenv("FERRUM_OIDC_ISSUER_URL"); v != "" {
+	if v := os.Getenv("PVECENTER_OIDC_ISSUER_URL"); v != "" {
 		cfg.OIDC.IssuerURL = v
 	}
-	if v := os.Getenv("FERRUM_OIDC_CLIENT_ID"); v != "" {
+	if v := os.Getenv("PVECENTER_OIDC_CLIENT_ID"); v != "" {
 		cfg.OIDC.ClientID = v
 	}
-	if v := os.Getenv("FERRUM_OIDC_CLIENT_SECRET"); v != "" {
+	if v := os.Getenv("PVECENTER_OIDC_CLIENT_SECRET"); v != "" {
 		cfg.OIDC.ClientSecret = v
 	}
-	if v := os.Getenv("FERRUM_OIDC_REDIRECT_URL"); v != "" {
+	if v := os.Getenv("PVECENTER_OIDC_REDIRECT_URL"); v != "" {
 		cfg.OIDC.RedirectURL = v
 	}
 }

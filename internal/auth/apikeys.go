@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// apiKeyPrefix marks a Ferrum-issued key visually distinct from a session
+// apiKeyPrefix marks a PVECenter-issued key visually distinct from a session
 // token, so it's recognizable when pasted into a 3rd-party app's config.
 const apiKeyPrefix = "fer_"
 

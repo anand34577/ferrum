@@ -8,8 +8,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/events"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/events"
 )
 
 // accessEnv has two clusters, "mine" and "theirs", with an alert on each,

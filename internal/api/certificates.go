@@ -24,7 +24,7 @@ type connectionCertificateDTO struct {
 }
 
 // connectionCertificates surfaces every node's TLS certificates (and their
-// expiry) for one connection. PBS connections aren't covered — Ferrum only
+// expiry) for one connection. PBS connections aren't covered — PVECenter only
 // stores PVE connections in the connections table today.
 func (s *Server) connectionCertificates(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")

@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 type userDTO struct {

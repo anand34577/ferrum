@@ -216,7 +216,7 @@ export function ConnectionsPage() {
   async function removeConnection(conn: Connection) {
     const ok = await confirm({
       title: `Remove ${conn.name}?`,
-      description: "Ferrum stops managing this host or cluster. Its stored credentials are deleted; your Proxmox server itself is untouched.",
+      description: "PVECenter stops managing this host or cluster. Its stored credentials are deleted; your Proxmox server itself is untouched.",
       confirmLabel: "Remove",
     })
     if (ok) deleteMutation.mutate(conn.id)
@@ -317,7 +317,7 @@ export function ConnectionsPage() {
                   <div className="space-y-1.5">
                     <Label>Token ID</Label>
                     <Input
-                      placeholder="root@pam!ferrum"
+                      placeholder="root@pam!pvecenter"
                       autoComplete="off"
                       value={form.tokenId}
                       onChange={(e) => setForm({ ...form, tokenId: e.target.value })}
@@ -470,7 +470,7 @@ export function ConnectionsPage() {
           <EmptyState
             icon={Network}
             title="No connections yet"
-            description="Add your first Proxmox host or cluster — Ferrum reaches it over HTTPS with an API token or a username/password."
+            description="Add your first Proxmox host or cluster — PVECenter reaches it over HTTPS with an API token or a username/password."
           />
         )}
         {!isError && data?.map((conn) => {

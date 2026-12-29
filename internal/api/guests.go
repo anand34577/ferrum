@@ -12,7 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func (s *Server) getGuestConfig(w http.ResponseWriter, r *http.Request) {

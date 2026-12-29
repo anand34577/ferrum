@@ -1,35 +1,35 @@
 # Copy to config.yaml and adjust as needed. Every value can also be set via
-# the FERRUM_* environment variables shown below, which take precedence.
+# the PVECENTER_* environment variables shown below, which take precedence.
 
 server:
-  addr: ":8080" # FERRUM_ADDR
+  addr: ":8080" # PVECENTER_ADDR
   # secureCookies: mark the session cookie Secure so browsers only send it
-  # over HTTPS. Enable this whenever Ferrum is served over TLS (directly or
-  # behind a reverse proxy). FERRUM_SECURE_COOKIES
+  # over HTTPS. Enable this whenever PVECenter is served over TLS (directly or
+  # behind a reverse proxy). PVECENTER_SECURE_COOKIES
   secureCookies: false
-  # behindProxy: set when Ferrum runs behind a reverse proxy — client IPs
+  # behindProxy: set when PVECenter runs behind a reverse proxy — client IPs
   # are read from X-Forwarded-For and the session cookie is additionally
   # marked Secure for requests the proxy reports as https.
-  # FERRUM_BEHIND_PROXY
+  # PVECENTER_BEHIND_PROXY
   behindProxy: false
-  # tlsCertFile/tlsKeyFile: set both to have Ferrum terminate TLS itself
+  # tlsCertFile/tlsKeyFile: set both to have PVECenter terminate TLS itself
   # (standalone deployments with no reverse proxy in front of it). Leave
   # both blank (the default) for plain HTTP — the common case, since most
-  # deployments put a TLS-terminating reverse proxy in front of Ferrum.
-  # FERRUM_TLS_CERT_FILE / FERRUM_TLS_KEY_FILE
+  # deployments put a TLS-terminating reverse proxy in front of PVECenter.
+  # PVECENTER_TLS_CERT_FILE / PVECENTER_TLS_KEY_FILE
   tlsCertFile: ""
   tlsKeyFile: ""
 
 db:
-  driver: sqlite # FERRUM_DB_DRIVER — "sqlite" (default) or "postgres"
-  path: ./data/ferrum.db # FERRUM_DB_PATH — used when driver is sqlite
-  # dsn: postgres://user:pass@localhost:5432/ferrum?sslmode=disable # FERRUM_DB_DSN — required when driver is postgres
+  driver: sqlite # PVECENTER_DB_DRIVER — "sqlite" (default) or "postgres"
+  path: ./data/pvecenter.db # PVECENTER_DB_PATH — used when driver is sqlite
+  # dsn: postgres://user:pass@localhost:5432/pvecenter?sslmode=disable # PVECENTER_DB_DSN — required when driver is postgres
 
 # secret: set explicitly to pin the encryption key used for stored connection
 # credentials (recommended for Postgres/shared-DB deployments so all
 # instances share one key; minimum 16 characters). If left blank, a random
 # secret is generated and persisted next to the SQLite file on first run —
-# fine for a single-node SQLite install. FERRUM_SECRET
+# fine for a single-node SQLite install. PVECENTER_SECRET
 
 # oidc: optional single sign-on via any standard OpenID Connect provider
 # (Keycloak, Authentik, Entra ID, Okta, ...). Local username/password login
@@ -40,17 +40,17 @@ db:
 # accounts. The first login requires promoting the user to admin from the
 # Users page.
 #
-# NOTE: this section (and its FERRUM_OIDC_* env equivalents) is a first-boot
-# SEED ONLY — it's copied into the database once, the first time Ferrum ever
+# NOTE: this section (and its PVECENTER_OIDC_* env equivalents) is a first-boot
+# SEED ONLY — it's copied into the database once, the first time PVECenter ever
 # starts against a fresh database. Every boot after that, and any save from
 # Settings > SSO in the UI, reads and writes the database exclusively; editing
 # this file (or the env vars) later has no effect. Manage OIDC from the
 # Settings UI once the instance is running — this file only exists to
 # pre-seed it for automated/scripted first-time deployment.
 oidc:
-  enabled: false # FERRUM_OIDC_ENABLED
-  displayName: Keycloak # FERRUM_OIDC_DISPLAY_NAME — shown on the login button
-  issuerUrl: https://keycloak.example.com/realms/myrealm # FERRUM_OIDC_ISSUER_URL
-  clientId: ferrum # FERRUM_OIDC_CLIENT_ID
-  clientSecret: "" # FERRUM_OIDC_CLIENT_SECRET — from a confidential client in Keycloak
-  redirectUrl: https://ferrum.example.com/api/v1/auth/oidc/callback # FERRUM_OIDC_REDIRECT_URL — register this exact URL in Keycloak
+  enabled: false # PVECENTER_OIDC_ENABLED
+  displayName: Keycloak # PVECENTER_OIDC_DISPLAY_NAME — shown on the login button
+  issuerUrl: https://keycloak.example.com/realms/myrealm # PVECENTER_OIDC_ISSUER_URL
+  clientId: pvecenter # PVECENTER_OIDC_CLIENT_ID
+  clientSecret: "" # PVECENTER_OIDC_CLIENT_SECRET — from a confidential client in Keycloak
+  redirectUrl: https://pvecenter.example.com/api/v1/auth/oidc/callback # PVECENTER_OIDC_REDIRECT_URL — register this exact URL in Keycloak

@@ -69,7 +69,7 @@ export function SettingsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Settings"
-        description="Sign-in, notifications, background checks and integrations for everyone on this Ferrum instance."
+        description="Sign-in, notifications, background checks and integrations for everyone on this PVECenter instance."
         icon={SettingsIcon}
       />
 
@@ -199,17 +199,17 @@ function AboutCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>About Ferrum</CardTitle>
+        <CardTitle>About PVECenter</CardTitle>
         <CardDescription>Fleet control for Proxmox VE — open source, self-hosted.</CardDescription>
       </CardHeader>
       <CardContent>
         <a
-          href="https://github.com/anand34577/ferrum"
+          href="https://github.com/z3pp70/pvecenter"
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-sm font-medium transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)]"
         >
-          github.com/anand34577/ferrum
+          github.com/z3pp70/pvecenter
           <ExternalLink className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden />
         </a>
       </CardContent>

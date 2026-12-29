@@ -75,7 +75,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title={pendingToken ? "Two-factor verification" : "Sign in to Ferrum"}>
+    <AuthLayout title={pendingToken ? "Two-factor verification" : "Sign in to PVECenter"}>
       {!pendingToken ? (
         <form onSubmit={onSubmit} className="space-y-4">
           <FormError message={error} />

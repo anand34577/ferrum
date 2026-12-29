@@ -41,22 +41,22 @@ jobs:
       - name: Known vulnerabilities in Go dependencies
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-  # The same tests again on the other database Ferrum supports.
+  # The same tests again on the other database PVECenter supports.
   postgres:
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_USER: ferrum
-          POSTGRES_PASSWORD: ferrum
-          POSTGRES_DB: ferrum
+          POSTGRES_USER: pvecenter
+          POSTGRES_PASSWORD: pvecenter
+          POSTGRES_DB: pvecenter
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ferrum" --health-interval 5s
+          --health-cmd "pg_isready -U pvecenter" --health-interval 5s
           --health-timeout 5s --health-retries 10
     env:
-      FERRUM_TEST_POSTGRES_DSN: postgres://ferrum:ferrum@localhost:5432/ferrum?sslmode=disable
+      PVECENTER_TEST_POSTGRES_DSN: postgres://pvecenter:pvecenter@localhost:5432/pvecenter?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

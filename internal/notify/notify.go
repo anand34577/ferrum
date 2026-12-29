@@ -107,11 +107,11 @@ func (n *Notifier) Notify(ctx context.Context, title, message string, extraEmail
 // notification" button in the settings UI.
 func TestGotify(ctx context.Context, cfg GotifyConfig) error {
 	client := &http.Client{Timeout: 10 * time.Second}
-	return sendGotify(ctx, client, cfg, "Ferrum test notification", "This is a test notification from Ferrum. If you received this, Gotify is configured correctly.")
+	return sendGotify(ctx, client, cfg, "PVECenter test notification", "This is a test notification from PVECenter. If you received this, Gotify is configured correctly.")
 }
 
 func TestSMTP(cfg SMTPConfig) error {
-	return sendSMTP(cfg, "Ferrum test notification", "This is a test notification from Ferrum. If you received this, SMTP is configured correctly.")
+	return sendSMTP(cfg, "PVECenter test notification", "This is a test notification from PVECenter. If you received this, SMTP is configured correctly.")
 }
 
 func sendGotify(ctx context.Context, client *http.Client, cfg GotifyConfig, title, message string) error {
@@ -180,7 +180,7 @@ func tlsAuth(cfg SMTPConfig) smtp.Auth {
 // smtp.PlainAuth: the stdlib version refuses to send credentials over any
 // connection that isn't TLS or literally localhost, which would otherwise
 // make "no TLS" and "have a username" mutually exclusive — the admin
-// choosing both explicitly (a trusted internal network) is not for Ferrum
+// choosing both explicitly (a trusted internal network) is not for PVECenter
 // to second-guess.
 func sendPlain(addr string, cfg SMTPConfig, to []string, msg []byte) error {
 	c, err := dialSMTP(addr)
@@ -350,5 +350,5 @@ func messageIDHost(from string) string {
 			return domain
 		}
 	}
-	return "ferrum.invalid"
+	return "pvecenter.invalid"
 }

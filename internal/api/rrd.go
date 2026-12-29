@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/pve"
+	"pvecenter/internal/pve"
 )
 
 func rrdTimeframe(r *http.Request) pve.RRDTimeframe {

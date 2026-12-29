@@ -78,7 +78,7 @@ const EMPTY_RULE_FORM: RuleFormState = { name: "", metric: "node_cpu", connectio
 function downConnectionsText(health: ConnectionHealth[] | undefined): string | undefined {
   const down = (health ?? []).filter((h) => h.status === "down").length
   if (down === 0) return undefined
-  return `No active alerts from the hosts Ferrum can reach. ${down} connection${down === 1 ? " is" : "s are"} unreachable and can't be checked.`
+  return `No active alerts from the hosts PVECenter can reach. ${down} connection${down === 1 ? " is" : "s are"} unreachable and can't be checked.`
 }
 
 export function AlertsPage() {
@@ -110,7 +110,7 @@ export function AlertsPage() {
     queryFn: () => api.get<ConnectionHealth[]>("/connection-health"),
     refetchInterval: 30_000,
   })
-  // "Healthy" is only true if Ferrum could actually look.
+  // "Healthy" is only true if PVECenter could actually look.
   const cannotSee = downConnectionsText(healthQuery.data)
   const downConnections = (healthQuery.data ?? []).filter((h) => h.status === "down")
   const { data: inventory } = useQuery({ queryKey: ["inventory"], queryFn: () => api.get<ConnectionInventory[]>("/inventory/") })
@@ -198,7 +198,7 @@ export function AlertsPage() {
   async function removeRule(rule: AlertRule) {
     const ok = await confirm({
       title: `Delete rule "${rule.name}"?`,
-      description: "Ferrum stops evaluating this threshold. Existing alerts stay until they resolve or are silenced.",
+      description: "PVECenter stops evaluating this threshold. Existing alerts stay until they resolve or are silenced.",
       confirmLabel: "Delete rule",
     })
     if (ok) deleteRuleMutation.mutate(rule.id)
@@ -440,7 +440,7 @@ export function AlertsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             <p className="text-xs text-[var(--text-muted)]">
-              Ferrum can't reach these Proxmox hosts at all — a notification was already sent to every configured channel.
+              PVECenter can't reach these Proxmox hosts at all — a notification was already sent to every configured channel.
               This is tracked independently of threshold rules below, since there's no metric to evaluate when a host is fully offline.
             </p>
             {downConnections.map((h) => (
@@ -499,7 +499,7 @@ export function AlertsPage() {
                 data={activeAlertsQuery.data ?? []}
                 loading={activeAlertsQuery.isLoading}
                 searchPlaceholder="Search alerts..."
-                emptyMessage={cannotSee ?? "No active alerts — everything Ferrum watches is healthy."}
+                emptyMessage={cannotSee ?? "No active alerts — everything PVECenter watches is healthy."}
                 pageSize={5}
               />
             )}

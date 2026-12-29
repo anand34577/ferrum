@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // Path parts a non-manager may use when changing something. Strict on
@@ -42,7 +42,7 @@ func isRead(method string) bool {
 
 // connectionAccess guards everything under /connections/{id}. Reading takes
 // viewer, changing takes operator or manager. The connection's own settings
-// are Ferrum's, not Proxmox's, and stay with administrators.
+// are PVECenter's, not Proxmox's, and stay with administrators.
 func (s *Server) connectionAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, connID := userFromContext(r), chi.URLParam(r, "id")

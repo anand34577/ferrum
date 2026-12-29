@@ -7,7 +7,7 @@
 config.yaml
 
 # Go build artifacts
-/ferrum
+/pvecenter
 *.exe
 *.exe~
 *.dll

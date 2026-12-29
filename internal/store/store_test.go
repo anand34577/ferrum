@@ -4,12 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ferrum/internal/config"
+	"pvecenter/internal/config"
 )
 
 func openTestDB(t *testing.T) *DB {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
+	dbPath := filepath.Join(t.TempDir(), "pvecenter.db")
 	db, err := Open(config.DBConfig{Driver: "sqlite", Path: dbPath})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -55,7 +55,7 @@ func TestOpenRunsMigrationsAndSeeds(t *testing.T) {
 }
 
 func TestOpenIsIdempotent(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "ferrum.db")
+	dbPath := filepath.Join(t.TempDir(), "pvecenter.db")
 	cfg := config.DBConfig{Driver: "sqlite", Path: dbPath}
 
 	db1, err := Open(cfg)

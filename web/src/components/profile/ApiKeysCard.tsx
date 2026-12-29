@@ -185,12 +185,12 @@ export function ApiKeysCard() {
               )}
               {!mcpEnabled && (
                 <p className="text-xs text-[var(--status-warn)]">
-                  MCP is currently disabled for this Ferrum instance — ask an admin to enable it under Settings &gt; API &amp; MCP.
+                  MCP is currently disabled for this PVECenter instance — ask an admin to enable it under Settings &gt; API &amp; MCP.
                 </p>
               )}
               {!apiEnabled && (
                 <p className="text-xs text-[var(--status-warn)]">
-                  The REST API is currently disabled for this Ferrum instance — ask an admin to enable it under Settings &gt; API &amp; MCP.
+                  The REST API is currently disabled for this PVECenter instance — ask an admin to enable it under Settings &gt; API &amp; MCP.
                 </p>
               )}
             </div>

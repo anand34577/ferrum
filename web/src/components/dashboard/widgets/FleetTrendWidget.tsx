@@ -9,7 +9,7 @@ import { FORMATTERS, NODE_SERIES, rowNum, type ChartRow } from "@/lib/metrics"
 import { formatBytes } from "@/lib/utils"
 import { WidgetError } from "@/components/dashboard/WidgetChrome"
 
-// Ferrum doesn't run its own time-series store — this widget gets a real
+// PVECenter doesn't run its own time-series store — this widget gets a real
 // fleet-wide trend by pulling each node's native PVE RRD history and
 // summing/averaging across every node in the scoped connections, bucketed by
 // timestamp. It's O(nodes) requests, which is fine at the fleet sizes this

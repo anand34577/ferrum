@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // Every tool that takes a connection has to refuse one the user can't see,

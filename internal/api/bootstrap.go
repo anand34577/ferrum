@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 // BootstrapSettings loads OIDC and notification settings from the database

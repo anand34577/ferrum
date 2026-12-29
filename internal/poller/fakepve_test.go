@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/events"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
-	"ferrum/internal/store/storetest"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/events"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
+	"pvecenter/internal/store/storetest"
 )
 
 type obj = map[string]any

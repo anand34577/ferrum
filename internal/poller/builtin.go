@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"ferrum/internal/connections"
-	"ferrum/internal/events"
-	"ferrum/internal/pve"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/events"
+	"pvecenter/internal/pve"
 )
 
 const (
@@ -33,7 +33,7 @@ type guestTrack struct {
 	haState string
 	// wentDown is set once the guest is seen going from running to stopped,
 	// and cleared when it runs again. A guest that was already stopped when
-	// Ferrum first saw it is presumed to be meant that way.
+	// PVECenter first saw it is presumed to be meant that way.
 	wentDown bool
 }
 
@@ -122,7 +122,7 @@ func backupOK(status string) bool {
 }
 
 // trackGuests compares each guest with the previous poll and publishes
-// power and HA state changes. It covers changes made anywhere — in Ferrum,
+// power and HA state changes. It covers changes made anywhere — in PVECenter,
 // in Proxmox's own UI, or by a crash — because it looks at the outcome.
 func (e *AlertEvaluator) trackGuests(conn connections.Info, resources []pve.ClusterResource) {
 	prev, known := e.guests[conn.ID]

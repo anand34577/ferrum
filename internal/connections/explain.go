@@ -25,7 +25,7 @@ func Explain(err error) string {
 	case err == nil:
 		return ""
 	case errors.Is(err, ErrSlow):
-		return "The server is slow to answer. Ferrum is still waiting and will show its data when it arrives."
+		return "The server is slow to answer. PVECenter is still waiting and will show its data when it arrives."
 	case errors.Is(err, ErrWrongType):
 		return "That feature isn't available for this type of connection. Proxmox VE and Proxmox Backup Server offer different ones."
 	case errors.Is(err, ErrNotFound):
@@ -71,9 +71,9 @@ func ExplainText(raw string) string {
 	case has("(500)", "(501)", "(502)", "(503)", "(504)", "(595)", "(596)"):
 		return "The server answered with an error of its own. Check its status in Proxmox."
 	case has("eof", "connection reset", "broken pipe", "forcibly closed"):
-		return "The server closed the connection. It may be restarting. Ferrum will try again."
+		return "The server closed the connection. It may be restarting. PVECenter will try again."
 	case has("cipher", "decrypt", "message authentication failed"):
-		return "The saved credentials can't be read. Ferrum's secret may have changed. Enter the password or token again in the connection's settings."
+		return "The saved credentials can't be read. PVECenter's secret may have changed. Enter the password or token again in the connection's settings."
 	}
-	return "Ferrum couldn't talk to this server. Check that it is switched on and that the connection's settings are right."
+	return "PVECenter couldn't talk to this server. Check that it is switched on and that the connection's settings are right."
 }

@@ -17,12 +17,12 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
 )
 
 const (
-	SessionCookieName = "ferrum_session"
+	SessionCookieName = "pvecenter_session"
 	// defaultSessionTTL seeds Service.sessionTTL until (and unless) an admin
 	// overrides it from the Settings UI — see SetSessionTTL.
 	defaultSessionTTL = 30 * 24 * time.Hour

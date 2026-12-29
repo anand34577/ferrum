@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the frontend and the ferrum.exe binary for local development on
+  Builds the frontend and the pvecenter.exe binary for local development on
   Windows (host GOOS/GOARCH only). For cross-platform release builds, use
   scripts/build.sh (bash — works under Git Bash/WSL, and is what
   .github/workflows/release.yml runs).
@@ -45,11 +45,11 @@ if (-not $SkipFrontend) {
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$bin = Join-Path $OutDir "ferrum.exe"
+$bin = Join-Path $OutDir "pvecenter.exe"
 
-Write-Host "==> Building ferrum.exe ($Version, $Commit, $Date)"
+Write-Host "==> Building pvecenter.exe ($Version, $Commit, $Date)"
 $env:CGO_ENABLED = "0"
-go build -trimpath -ldflags $ldflags -o $bin ./cmd/ferrum
+go build -trimpath -ldflags $ldflags -o $bin ./cmd/pvecenter
 Remove-Item Env:\CGO_ENABLED
 
 Copy-Item README.md, LICENSE, config.example.yaml -Destination $OutDir -Force

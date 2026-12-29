@@ -15,7 +15,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 
-	"ferrum/internal/config"
+	"pvecenter/internal/config"
 )
 
 //go:embed migrations/sqlite/*.sql

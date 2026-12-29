@@ -12,8 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/mcp"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/mcp"
 )
 
 // The assistant may look at anything its user may, but it changes nothing on
@@ -26,7 +26,7 @@ import (
 const toolApprovalTimeout = 5 * time.Minute
 
 type toolApprovalEnvelope struct {
-	Approval toolApproval `json:"ferrum_tool_approval"`
+	Approval toolApproval `json:"pvecenter_tool_approval"`
 }
 
 type toolApproval struct {

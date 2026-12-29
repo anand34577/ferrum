@@ -100,13 +100,13 @@ func TestOIDCExchangeVerifiesRealSignedToken(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	client := NewOIDCClient(OIDCConfig{
 		IssuerURL:   provider.issuer(),
-		ClientID:    "ferrum",
+		ClientID:    "pvecenter",
 		RedirectURL: "http://localhost/api/v1/auth/oidc/callback",
 	})
 
 	provider.nextID = provider.mint(map[string]any{
 		"iss":                provider.issuer(),
-		"aud":                "ferrum",
+		"aud":                "pvecenter",
 		"sub":                "user-123",
 		"email":              "alice@example.com",
 		"preferred_username": "alice",
@@ -125,10 +125,10 @@ func TestOIDCExchangeVerifiesRealSignedToken(t *testing.T) {
 
 func TestOIDCExchangeRejectsTamperedSignature(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
-	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "ferrum", RedirectURL: "http://x/callback"})
+	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "pvecenter", RedirectURL: "http://x/callback"})
 
 	real := provider.mint(map[string]any{
-		"iss": provider.issuer(), "aud": "ferrum", "sub": "user-123", "nonce": "n", "exp": time.Now().Add(time.Hour).Unix(),
+		"iss": provider.issuer(), "aud": "pvecenter", "sub": "user-123", "nonce": "n", "exp": time.Now().Add(time.Hour).Unix(),
 	})
 	// Flip a character in the payload segment without re-signing — simulates
 	// a forged/altered token an attacker controls but didn't get the IdP to sign.
@@ -142,7 +142,7 @@ func TestOIDCExchangeRejectsTamperedSignature(t *testing.T) {
 
 func TestOIDCExchangeRejectsWrongAudience(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
-	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "ferrum", RedirectURL: "http://x/callback"})
+	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "pvecenter", RedirectURL: "http://x/callback"})
 
 	provider.nextID = provider.mint(map[string]any{
 		"iss": provider.issuer(), "aud": "some-other-app", "sub": "user-123", "nonce": "n", "exp": time.Now().Add(time.Hour).Unix(),
@@ -155,10 +155,10 @@ func TestOIDCExchangeRejectsWrongAudience(t *testing.T) {
 
 func TestOIDCExchangeRejectsNonceMismatch(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
-	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "ferrum", RedirectURL: "http://x/callback"})
+	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "pvecenter", RedirectURL: "http://x/callback"})
 
 	provider.nextID = provider.mint(map[string]any{
-		"iss": provider.issuer(), "aud": "ferrum", "sub": "user-123", "nonce": "actual-nonce", "exp": time.Now().Add(time.Hour).Unix(),
+		"iss": provider.issuer(), "aud": "pvecenter", "sub": "user-123", "nonce": "actual-nonce", "exp": time.Now().Add(time.Hour).Unix(),
 	})
 
 	if _, err := client.Exchange("code", "different-nonce"); err == nil {
@@ -168,10 +168,10 @@ func TestOIDCExchangeRejectsNonceMismatch(t *testing.T) {
 
 func TestOIDCExchangeRejectsExpiredToken(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
-	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "ferrum", RedirectURL: "http://x/callback"})
+	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "pvecenter", RedirectURL: "http://x/callback"})
 
 	provider.nextID = provider.mint(map[string]any{
-		"iss": provider.issuer(), "aud": "ferrum", "sub": "user-123", "nonce": "n", "exp": time.Now().Add(-time.Hour).Unix(),
+		"iss": provider.issuer(), "aud": "pvecenter", "sub": "user-123", "nonce": "n", "exp": time.Now().Add(-time.Hour).Unix(),
 	})
 
 	if _, err := client.Exchange("code", "n"); err == nil {
@@ -321,7 +321,7 @@ func TestFindOrCreateOIDCUserRefusesAutoProvisionWhenDisabled(t *testing.T) {
 
 func TestEndSessionURLNotAdvertised(t *testing.T) {
 	provider := newFakeOIDCProvider(t) // endSession left false
-	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "ferrum", RedirectURL: "http://localhost/api/v1/auth/oidc/callback"})
+	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "pvecenter", RedirectURL: "http://localhost/api/v1/auth/oidc/callback"})
 
 	if _, ok := client.EndSessionURL("some-id-token"); ok {
 		t.Fatal("expected ok=false when the provider doesn't advertise end_session_endpoint")
@@ -331,7 +331,7 @@ func TestEndSessionURLNotAdvertised(t *testing.T) {
 func TestEndSessionURLBuildsRPInitiatedLogout(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	provider.endSession = true
-	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "ferrum", RedirectURL: "http://localhost/api/v1/auth/oidc/callback"})
+	client := NewOIDCClient(OIDCConfig{IssuerURL: provider.issuer(), ClientID: "pvecenter", RedirectURL: "http://localhost/api/v1/auth/oidc/callback"})
 
 	got, ok := client.EndSessionURL("the-id-token")
 	if !ok {
@@ -345,8 +345,8 @@ func TestEndSessionURLBuildsRPInitiatedLogout(t *testing.T) {
 		t.Fatalf("path = %q, want /logout", u.Path)
 	}
 	q := u.Query()
-	if q.Get("client_id") != "ferrum" {
-		t.Errorf("client_id = %q, want ferrum", q.Get("client_id"))
+	if q.Get("client_id") != "pvecenter" {
+		t.Errorf("client_id = %q, want pvecenter", q.Get("client_id"))
 	}
 	if q.Get("id_token_hint") != "the-id-token" {
 		t.Errorf("id_token_hint = %q, want the-id-token", q.Get("id_token_hint"))

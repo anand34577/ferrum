@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ferrum/internal/events"
+	"pvecenter/internal/events"
 )
 
 func TestCertificateAlertSurvivesPollsBetweenChecks(t *testing.T) {

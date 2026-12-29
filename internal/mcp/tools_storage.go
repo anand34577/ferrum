@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/pve"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/pve"
 )
 
 // Changing tools: storage and SDN. Registered in tools_actions.go.

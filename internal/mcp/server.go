@@ -7,10 +7,10 @@ import (
 	"io"
 	"net/http"
 
-	"ferrum/internal/auth"
-	"ferrum/internal/connections"
-	"ferrum/internal/pve"
-	"ferrum/internal/store"
+	"pvecenter/internal/auth"
+	"pvecenter/internal/connections"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/store"
 )
 
 // maxRequestBody bounds an MCP JSON-RPC request body — tool arguments are
@@ -34,7 +34,7 @@ type RecordFunc func(ctx context.Context, userID, source, tool string, args json
 
 // Server dispatches MCP JSON-RPC requests over the Streamable HTTP
 // transport: a single POST endpoint, one JSON-RPC request/response body per
-// call (no persistent SSE stream — Ferrum's tool calls are all quick request/
+// call (no persistent SSE stream — PVECenter's tool calls are all quick request/
 // response operations, so the simpler transport variant is sufficient).
 type Server struct {
 	resolver *connections.Resolver
@@ -78,7 +78,7 @@ func (s *Server) Handle(ctx context.Context, user *auth.User, body []byte) respo
 		return resultResponse(req.ID, initializeResult{
 			ProtocolVersion: ProtocolVersion,
 			Capabilities:    map[string]any{"tools": map[string]any{}},
-			ServerInfo:      serverInfo{Name: "ferrum", Version: "1.0.0"},
+			ServerInfo:      serverInfo{Name: "pvecenter", Version: "1.0.0"},
 		})
 	case "ping":
 		// A request like any other: clients use it to check the connection

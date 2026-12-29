@@ -11,7 +11,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"ferrum/internal/auth"
+	"pvecenter/internal/auth"
 )
 
 const testPassword = "correct horse battery"
@@ -279,9 +279,9 @@ func TestNodeLogsAreForAdmins(t *testing.T) {
 
 func TestWebSocketOriginBehindProxy(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ws/x", nil)
-	req.Host = "ferrum:8080"
-	req.Header.Set("X-Forwarded-Host", "ferrum.example.com")
-	req.Header.Set("Origin", "https://ferrum.example.com")
+	req.Host = "pvecenter:8080"
+	req.Header.Set("X-Forwarded-Host", "pvecenter.example.com")
+	req.Header.Set("Origin", "https://pvecenter.example.com")
 	behind, direct := newTestEnv(t).server, newTestEnv(t).server
 	behind.options.BehindProxy = true
 	if !behind.sameOriginWebSocket(req) {
@@ -401,7 +401,7 @@ func runChat(t *testing.T, readOnly bool, answer func(srv, approvalID string, co
 		line := sc.Text()
 		all.WriteString(line + "\n")
 		var evt struct {
-			Approval *toolApproval `json:"ferrum_tool_approval"`
+			Approval *toolApproval `json:"pvecenter_tool_approval"`
 		}
 		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &evt) == nil && evt.Approval != nil {
 			answer(srv.URL, evt.Approval.ApprovalID, cookie, e)

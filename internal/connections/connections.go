@@ -14,10 +14,10 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"ferrum/internal/pbs"
-	"ferrum/internal/pve"
-	"ferrum/internal/secrets"
-	"ferrum/internal/store"
+	"pvecenter/internal/pbs"
+	"pvecenter/internal/pve"
+	"pvecenter/internal/secrets"
+	"pvecenter/internal/store"
 )
 
 // loginTimeout bounds a shared login attempt (see Resolver.logins below) —
